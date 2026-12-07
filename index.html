@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inkform — handwriting to font</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm lab instrument; the handwriting is the only loose, human thing on screen
+   IDEA: a modular synth rack for type: paper goes in one jack, a font comes out the other
+   PICTURE: a live, editable specimen in your own hand, driven by a row of big dark knobs
+   COLOUR and TYPE: aluminium graph-paper ground, black controls, signal green, orange marks; Inter Tight, DM Mono for readouts
+   LAYOUT: rack modules on the grid: source | specimen + knobs, then the glyph bench, then the poster wall */
+:root{color-scheme:light;--bg:#fff;--panel:#f6f6f5;--cell:#ebebea;--ink:#141414;--mute:#6b6d6e;--line:rgba(0,0,0,.09);--knob:#363636;--go:#2fd94a;--warm:#ff6a3d;--inv:#fff;--hand:"Inter Tight",sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Inter Tight",system-ui,sans-serif;overflow-x:clip}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.mono{font-family:"DM Mono",ui-monospace,monospace;font-size:13px}
+.wrap{max-width:1320px;margin:0 auto;padding:0 max(2.4vw,12px) 64px}
+.mod{background:var(--panel);border-radius:20px;padding:20px;box-shadow:0 1px 0 var(--line)}
+.pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:0;background:var(--cell)}
+.pill.on,.pill.dark{background:var(--ink);color:var(--inv)}
+.seg{display:inline-flex;background:var(--cell);border-radius:12px;padding:4px;gap:2px}
+.seg button{border:0;background:none;border-radius:9px;min-height:36px;padding:0 14px}
+.seg button.on{background:var(--ink);color:var(--inv)}
+h2{font-size:15px;font-weight:600;margin:0}
+.lab{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 0}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:21px;margin-right:auto}
+.brand svg{width:34px;height:34px}
+.nm{display:flex;align-items:center;gap:8px;background:var(--panel);border-radius:999px;padding:0 6px 0 18px;min-height:52px}
+.nm input{border:0;background:none;width:150px;font-size:16px;font-weight:500}
+.nm input:focus{outline:none}
+.stat{display:flex;align-items:center;gap:8px;background:var(--panel);border-radius:999px;padding:0 18px;min-height:52px;color:var(--mute);font-size:14px}
+.stat i{width:9px;height:9px;border-radius:50%;background:var(--go)}
+.stat.err i{background:var(--warm)}
+nav.steps{display:flex;gap:4px;background:var(--panel);border-radius:14px;padding:5px;flex-wrap:wrap}
+nav.steps a{padding:9px 14px;border-radius:10px;text-decoration:none;color:inherit;font-size:14px}
+nav.steps a:hover{background:var(--cell)}
+</style>
+<div class="wrap">
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 25c5-9 8-12 10-10s-3 9 1 9 6-11 9-10 1 6 4 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="31" cy="11" r="3" fill="#2fd94a"/></svg>Inkform</div>
+  <nav class="steps" aria-label="Sections"><a href="#start">Upload</a><a href="#scan">Scan</a><a href="#tune">Tune</a><a href="#glyphs">Glyphs</a><a href="#posters">Posters</a></nav>
+  <div class="stat" id="stat"><i></i><span>Preparing…</span></div>
+  <label class="nm"><span class="lab">Font</span><input id="fname" value="My Hand" maxlength="40" aria-label="Font name"><button class="pill dark" id="dlFont">Download .ttf</button></label>
+</header>
+
+<style>
+.hero{text-align:center;padding:clamp(40px,8vw,96px) 0 clamp(40px,6vw,72px)}
+.hero h1{font-size:clamp(40px,7vw,84px);line-height:1.02;font-weight:600;letter-spacing:-.02em;margin:0 auto;max-width:12ch;text-wrap:balance}
+.hero p{font-size:18px;color:var(--mute);margin:18px auto 0;max-width:46ch}
+.bigdrop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;margin:36px auto 0;max-width:720px;min-height:280px;border:2px dashed rgba(0,0,0,.18);border-radius:24px;cursor:pointer;padding:28px;transition:border-color .15s,background .15s}
+.bigdrop:hover,.bigdrop.over{border-color:var(--go);background:#f5fdf6}
+.bigdrop svg{width:64px;height:64px}
+.bigdrop b{font-size:20px;font-weight:600}
+.bigdrop span{color:var(--mute);font-size:15px}
+.hero .row{justify-content:center;margin-top:20px}
+</style>
+<section class="hero" id="start">
+  <h1>Upload a photo of your font</h1>
+  <p>Photograph your handwriting and Inkform turns it into a real typeface you can edit, download and set on posters.</p>
+  <label class="bigdrop" id="heroDrop" for="file">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="14" width="52" height="40" rx="8" fill="none" stroke="#141414" stroke-width="3"/><circle cx="32" cy="34" r="10" fill="none" stroke="#141414" stroke-width="3"/><rect x="22" y="8" width="20" height="8" rx="3" fill="#141414"/><circle cx="49" cy="22" r="3" fill="#2fd94a"/></svg>
+    <b>Drop a photo here, or click to choose one</b>
+    <span>JPG or PNG · one character of each, on plain paper, in rows</span>
+  </label>
+  <div class="row"><span class="lab">No photo to hand?</span><button class="pill" id="heroSample">Try the sample sheet</button></div>
+</section>
+
+<style>
+.rack{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:14px}
+.src{align-self:start;position:sticky;top:12px}
+.src .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:8px;flex-wrap:wrap}
+.drop{position:relative;border-radius:14px;background:var(--cell);overflow:hidden;min-height:200px;display:grid;place-items:center}
+.drop canvas{display:block;width:100%;height:auto;cursor:crosshair}
+.drop.over{outline:2px dashed var(--go);outline-offset:-6px}
+.drop .empty{padding:30px;text-align:center;color:var(--mute)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.ruler{margin-top:18px}
+.ruler .rl{display:flex;justify-content:space-between;align-items:baseline}
+.ruler input{width:100%;margin:8px 0 0;accent-color:var(--ink);height:28px}
+.ticks{height:10px;background:repeating-linear-gradient(90deg,var(--mute) 0 1px,transparent 1px 10%);opacity:.5;margin:0 6px}
+.field{margin-top:16px}
+.field input[type=text],.field select{width:100%;min-height:44px;border:0;border-radius:12px;background:var(--cell);padding:0 14px;font-size:16px}
+.chk{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:14px;min-height:32px}
+.chk input{width:20px;height:20px;accent-color:var(--ink)}
+</style>
+<section class="rack" id="scan">
+  <div class="mod src">
+    <div class="hd"><h2>Source sheet</h2><span class="lab" id="found">—</span></div>
+    <div class="drop" id="drop"><canvas id="srcCv" width="10" height="10" aria-label="Your handwriting sheet with detected letters boxed. Click a box to edit it."></canvas></div>
+    <div class="row">
+      <label class="pill dark" for="file" style="cursor:pointer">Upload photo</label><input type="file" id="file" accept="image/*" hidden>
+      <button class="pill" id="sample">Sample sheet</button>
+    </div>
+    <p class="lab" style="margin:10px 0 0">Write each character once on plain paper, in rows, with clear gaps. Dark pen, even light. Drop or paste a photo here.</p>
+    <div class="ruler">
+      <div class="rl"><span class="lab">Ink threshold</span><span class="mono" id="thrV">0.30</span></div>
+      <input type="range" id="thr" min="0.05" max="0.8" step="0.01" aria-label="Ink threshold">
+      <div class="ticks"></div>
+    </div>
+    <div class="field">
+      <div class="rl" style="display:flex;justify-content:space-between"><label class="lab" for="seq">Characters, in the order you wrote them</label></div>
+      <input type="text" id="seq" spellcheck="false" autocomplete="off" style="font-family:'DM Mono',monospace;margin-top:6px">
+      <div class="row" style="margin-top:8px">
+        <select id="preset" aria-label="Character presets" style="flex:1"><option value="">Presets…</option><option>ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.,-'</option><option>ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789</option><option>abcdefghijklmnopqrstuvwxyz</option><option>ABCDEFGHIJKLMNOPQRSTUVWXYZ</option><option>0123456789.,!?&amp;-:;'"()</option></select>
+      </div>
+    </div>
+    <label class="chk"><input type="checkbox" id="fill" checked> Fill missing upper or lower case from the other</label>
+  </div>
+
+<style>
+.spec{display:flex;flex-direction:column;gap:14px}
+.stage{position:relative;border-radius:14px;background:var(--cell);padding:clamp(18px,3vw,36px);min-height:330px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
+.stage .hl{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
+.preview{font-family:var(--hand);font-size:var(--ps,clamp(44px,7vw,100px));line-height:.98;outline:none;white-space:pre-wrap;overflow-wrap:break-word;position:relative}
+.stage .meta{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px}
+.stage .meta input{width:160px;accent-color:var(--ink)}
+.cs{font-family:var(--hand);font-size:30px;line-height:1.3;letter-spacing:.06em;color:var(--mute);overflow-wrap:anywhere}
+.knobs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;background:var(--cell);border-radius:14px;padding:18px 10px 14px}
+.kn{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.dial{width:min(88px,100%);aspect-ratio:1;border-radius:50%;background:var(--knob);position:relative;touch-action:none;cursor:ns-resize;box-shadow:inset 0 -6px 12px rgba(0,0,0,.25),0 2px 0 rgba(255,255,255,.5)}
+.dial i{position:absolute;inset:0;transform:rotate(var(--r,0deg))}
+.dial i::after{content:"";position:absolute;left:calc(50% - 1.5px);top:7%;width:3px;height:26%;background:#fff;border-radius:2px}
+.dial.lit{box-shadow:inset 0 -6px 12px rgba(0,0,0,.25),0 0 0 3px var(--go)}
+.kn b{font-weight:500;font-size:14px}
+.kn output{font-family:"DM Mono",monospace;font-size:13px;color:var(--mute)}
+.leds{display:flex;gap:6px}
+.leds i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+.leds i.on{background:var(--go)}
+@media(max-width:860px){.rack{grid-template-columns:minmax(0,1fr)}.src{position:static}.knobs{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:18px}}
+</style>
+  <div class="mod spec" id="tune">
+    <div class="stage">
+      <div class="preview" id="preview" contenteditable="true" spellcheck="false" aria-label="Type to try your font">Your handwriting,
+now a real typeface.</div>
+      <div class="meta">
+        <div class="cs" id="charset"></div>
+      </div>
+      <div class="meta"><span class="lab">Click the text to type. Size</span><input type="range" id="psize" min="36" max="220" value="96" aria-label="Preview size"><div class="leds" aria-hidden="true"><i></i><i></i><i></i><i class="on"></i><i class="on"></i></div></div>
+    </div>
+    <div class="knobs" id="knobs"></div>
+    <p class="lab" style="margin:0">Drag a knob up or down, scroll on it, or use arrow keys. Double-click resets.</p>
+  </div>
+</section>
+
+<style>
+.bench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:14px;margin-top:14px}
+.gg{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px;margin-top:14px}
+.gc{position:relative;border:0;border-radius:12px;background:var(--cell);padding:6px 6px 4px;display:flex;flex-direction:column;align-items:center;min-height:96px}
+.gc svg{width:100%;height:64px;color:var(--ink)}
+.gc span{font-family:"DM Mono",monospace;font-size:13px;color:var(--mute)}
+.gc.sel{box-shadow:0 0 0 2px var(--go)}
+.gc.off{opacity:.35}
+.gc.dup::after{content:"";position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--warm)}
+.ed .cvw{position:relative;background:var(--cell);border-radius:14px;overflow:hidden;aspect-ratio:1;margin-top:14px}
+.ed canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.ed .none{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:20px}
+.sl{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.6em;align-items:center;gap:8px;margin-top:6px;font-size:14px}
+.sl input{accent-color:var(--ink);width:100%;height:28px}
+.sl output{font-family:"DM Mono",monospace;font-size:13px;color:var(--mute);text-align:right}
+.ci{width:64px;min-height:44px;border:0;border-radius:12px;background:var(--cell);text-align:center;font-size:20px}
+@media(max-width:860px){.bench{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="bench" id="glyphs">
+  <div class="mod">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>Glyphs</h2><span class="lab">Orange dot: character used twice, the first one wins. Click to edit.</span></div>
+    <div class="gg" id="gg"></div>
+  </div>
+  <div class="mod ed" id="ed">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 id="edT">Glyph editor</h2><div class="seg" id="tool"><button class="on" data-t="draw">Draw</button><button data-t="erase">Erase</button></div></div>
+    <div class="cvw"><canvas id="edCv"></canvas><div class="none" id="edNone">Pick a glyph to retouch it with a brush and adjust its fit.</div></div>
+    <div class="sl"><span>Brush</span><input type="range" id="brush" min="2" max="24" value="8"><output id="brushV">8</output></div>
+    <div class="row"><label class="lab" for="gch">Character</label><input class="ci" id="gch" maxlength="2" aria-label="Character for this glyph"><button class="pill" id="undo">Undo</button><button class="pill" id="clr">Clear paint</button><button class="pill" id="gOff">Exclude</button></div>
+    <div id="gsl"></div>
+    <div class="row"><button class="pill" id="gReset">Reset this glyph</button></div>
+  </div>
+</section>
+
+<style>
+.wall{margin-top:14px}
+.wl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:14px;margin-top:14px}
+.scene{border-radius:14px;overflow:hidden;background:var(--cell)}
+.scene canvas{display:block;width:100%;height:auto}
+.pc textarea,.pc input[type=text]{width:100%;border:0;border-radius:12px;background:var(--cell);padding:12px 14px;font-size:16px;resize:vertical}
+.pc label{display:block;margin:14px 0 6px}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw button{width:44px;height:44px;border-radius:50%;border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+.sw button.on{box-shadow:0 0 0 2px var(--ink)}
+.thumbs{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 10px;margin-top:14px}
+.th{flex:0 0 auto;width:150px;scroll-snap-align:start;border:0;background:none;padding:0;text-align:left}
+.th canvas{width:150px;height:212px;display:block;border-radius:6px;box-shadow:0 6px 16px rgba(0,0,0,.14)}
+.th span{display:block;font-size:14px;margin-top:8px}
+.th.on canvas{outline:3px solid var(--go);outline-offset:3px}
+@media(max-width:860px){.wl{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="mod wall" id="posters">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2>Poster mockups set in your hand</h2><div class="seg" id="scn"><button class="on" data-s="tape">Taped</button><button data-s="frame">Framed</button><button data-s="paste">Street</button><button data-s="flat">Flat</button></div></div>
+  <div class="thumbs" id="thumbs"></div>
+  <div class="wl">
+    <div class="scene"><canvas id="sceneCv" width="1400" height="1000" aria-label="Poster mockup"></canvas></div>
+    <div class="pc">
+      <label for="pHead" class="lab" style="margin-top:0">Headline, new line with Enter</label><textarea id="pHead" rows="3"></textarea>
+      <label for="pSub" class="lab">Subline</label><input type="text" id="pSub">
+      <label for="pInfo" class="lab">Details</label><input type="text" id="pInfo">
+      <span class="lab" style="display:block;margin:14px 0 6px">Accent</span><div class="sw" id="acc"></div>
+      <div class="row" style="margin-top:18px"><button class="pill dark" id="dlPoster">Download poster PNG</button><button class="pill" id="dlScene">Download mockup</button></div>
+    </div>
+  </div>
+</section>
+<div id="toast" role="status" style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--inv);padding:12px 18px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none"></div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s), PI=Math.PI;
+const P={thr:.3,weight:0,slant:0,smooth:1.5,corners:.45,rough:0,track:0,space:280,sb:50};
+const DEF={...P};
+let S=null, srcId=0, glyphs=[], seq="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.,-'", fillCase=true, fontName="My Hand";
+let nG=0,face=null, fam=null, ttf=null, ver=0, sel=-1, charset=[], ctok=0, ct=0, metrics={asc:900,desc:-250};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rng=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2400)};
+
+/* ---------- source image ---------- */
+function loadSource(src){
+  const w0=src.naturalWidth||src.width,h0=src.naturalHeight||src.height,k=Math.min(1,2000/Math.max(w0,h0));
+  const W=Math.max(8,Math.round(w0*k)),H=Math.max(8,Math.round(h0*k));
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});
+  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(src,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data,g=new Float32Array(W*H);
+  for(let i=0;i<W*H;i++)g[i]=(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114)/255;
+  const f=Math.max(4,Math.round(Math.max(W,H)/160)),sw=Math.ceil(W/f),sh=Math.ceil(H/f);
+  let bg=new Float32Array(sw*sh);
+  for(let y=0;y<H;y++)for(let x2=0;x2<W;x2++){const j=((y/f)|0)*sw+((x2/f)|0);if(g[y*W+x2]>bg[j])bg[j]=g[y*W+x2]}
+  const pass=(a,fn)=>{const o=new Float32Array(a.length);for(let y=0;y<sh;y++)for(let x2=0;x2<sw;x2++){let v=fn==='max'?0:0,n=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const yy=y+dy,xx=x2+dx;if(yy<0||xx<0||yy>=sh||xx>=sw)continue;const q=a[yy*sw+xx];if(fn==='max'){if((Math.abs(dy)<2&&Math.abs(dx)<2)&&q>v)v=q}else{v+=q;n++}}o[y*sw+x2]=fn==='max'?v:v/n}return o};
+  bg=pass(pass(pass(bg,'max'),'avg'),'avg');
+  const dark=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const fy=Math.max(0,(y+.5)/f-.5),y0=Math.min(sh-1,fy|0),y1=Math.min(sh-1,y0+1),ty=fy-y0;
+    for(let x2=0;x2<W;x2++){const fx=Math.max(0,(x2+.5)/f-.5),x0=Math.min(sw-1,fx|0),x1=Math.min(sw-1,x0+1),tx=fx-x0;
+      const b=(bg[y0*sw+x0]*(1-tx)+bg[y0*sw+x1]*tx)*(1-ty)+(bg[y1*sw+x0]*(1-tx)+bg[y1*sw+x1]*tx)*ty;
+      dark[y*W+x2]=Math.max(0,Math.min(1,1-g[y*W+x2]/Math.max(.08,b)))}}
+  S={W,H,dark,canvas:c};srcId++;P.thr=otsu(dark);glyphs=[];sel=-1;
+  $('#thr').value=P.thr;$('#thrV').textContent=P.thr.toFixed(2);
+}
+function otsu(a){const h=new Float64Array(256);for(let i=0;i<a.length;i++)h[Math.min(255,a[i]*255|0)]++;let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
+  let sB=0,wB=0,best=0,t=60;for(let i=0;i<256;i++){wB+=h[i];if(!wB)continue;const wF=a.length-wB;if(!wF)break;sB+=i*h[i];const v=wB*wF*(sB/wB-(sum-sB)/wF)**2;if(v>best){best=v;t=i}}
+  return Math.min(.6,Math.max(.12,t/255))}
+
+/* ---------- find letters ---------- */
+function segment(){
+  const {W,H,dark}=S,N=W*H,thr=P.thr,lab=new Int32Array(N),st=new Int32Array(N),comps=[null];
+  for(let i=0;i<N;i++){if(lab[i]||dark[i]<=thr)continue;const id=comps.length;let sp=0;st[sp++]=i;lab[i]=id;let x0=W,y0=H,x1=0,y1=0,a=0;
+    while(sp){const p=st[--sp],px=p%W,py=(p-px)/W;a++;if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py;
+      for(let dy=-1;dy<=1;dy++){const ny=py+dy;if(ny<0||ny>=H)continue;for(let dx=-1;dx<=1;dx++){const nx=px+dx;if(nx<0||nx>=W)continue;const q=ny*W+nx;if(!lab[q]&&dark[q]>thr){lab[q]=id;st[sp++]=q}}}}
+    comps.push({id,x0,y0,x1,y1,a})}
+  const minA=Math.max(10,N*2e-5);
+  const C=comps.slice(1).filter(c=>c.a>=minA&&c.x1-c.x0<W*.45&&c.y1-c.y0<H*.45&&c.x0>0&&c.y0>0&&c.x1<W-1&&c.y1<H-1);
+  const old=glyphs;glyphs=[];
+  if(!C.length){S.lab=lab;return}
+  const hs=C.map(c=>c.y1-c.y0+1).sort((a,b)=>a-b),medH=hs[Math.floor(hs.length*.6)];
+  const ht=c=>c.y1-c.y0+1,isBig=c=>ht(c)>=medH*.4,big=C.filter(isBig).sort((a,b)=>a.x0-b.x0),small=C.filter(c=>!isBig(c));
+  // follow each written row left to right, so tight or tilted rows stay separate
+  let lines=[];
+  for(const c of big){let best=null,bo=0;
+    for(const L of lines){const tail=L.m.slice(-3);if(c.x0-L.x1>medH*6)continue;
+      for(const r of tail){const f=(Math.min(c.y1,r.y1)-Math.max(c.y0,r.y0))/Math.min(ht(c),ht(r));if(f>bo){bo=f;best=L}}}
+    if(best&&bo>=.35){best.m.push(c);best.x1=Math.max(best.x1,c.x1)}else lines.push({m:[c],x1:c.x1})}
+  const cyOf=L=>{const v=L.m.map(c=>(c.y0+c.y1)/2).sort((a,b)=>a-b);return v[v.length>>1]},xr=L=>[Math.min(...L.m.map(c=>c.x0)),Math.max(...L.m.map(c=>c.x1))];
+  for(let i=0;i<lines.length;i++)for(let j=i+1;j<lines.length;j++){const A=xr(lines[i]),B=xr(lines[j]);
+    if((A[1]<B[0]||B[1]<A[0])&&Math.abs(cyOf(lines[i])-cyOf(lines[j]))<medH*.45){lines[i].m.push(...lines[j].m);lines.splice(j,1);j=i}}
+  const lfit=ps=>{const n=ps.length;if(n<2)return[ps[0][1],0];let sx=0,sy=0,sxx=0,sxy=0;ps.forEach(([x,y])=>{sx+=x;sy+=y;sxx+=x*x;sxy+=x*y});const d=n*sxx-sx*sx;if(Math.abs(d)<1e-6)return[sy/n,0];const k=(n*sxy-sx*sy)/d;return[(sy-k*sx)/n,Math.abs(k)>.35?0:k]};
+  lines.forEach(L=>{L.f=lfit(L.m.map(c=>[(c.x0+c.x1)/2,(c.y0+c.y1)/2]));const h=L.m.map(ht).sort((a,b)=>a-b);L.h=h[h.length>>1]});
+  for(const c of small){const cx=(c.x0+c.x1)/2,cy=(c.y0+c.y1)/2;let best=null,bd=1e18;
+    for(const L of lines){const pc=L.f[0]+L.f[1]*cx,t=pc-L.h/2,bt=pc+L.h/2,[x0,x1]=xr(L),dx=Math.max(0,x0-cx,cx-x1);
+      const dy=cy<t?(t-cy)*.8:cy>bt?(cy-bt):0,d=dy+dx*.02;if(d<bd){bd=d;best=L}}
+    if(best)best.m.push(c);else lines.push({m:[c],x1:c.x1})}
+  lines.sort((p,q)=>cyOf(p)-cyOf(q));
+  const groups=[];
+  lines.forEach((L,bi)=>{const cs=L.m.slice().sort((a,b)=>a.x0-b.x0),gs=[];
+    for(const c of cs){let hit=null;for(const g of gs){const ov=Math.min(c.x1,g.x1)-Math.max(c.x0,g.x0),mw=Math.min(c.x1-c.x0,g.x1-g.x0)+1,small=Math.min(c.a,g.a)/Math.max(c.a,g.a)<.25;if(ov>=mw*.5||(small&&ov>-medH*.06)){hit=g;break}}
+      if(hit){hit.ids.push(c.id);hit.x0=Math.min(hit.x0,c.x0);hit.x1=Math.max(hit.x1,c.x1);hit.y0=Math.min(hit.y0,c.y0);hit.y1=Math.max(hit.y1,c.y1);hit.a+=c.a}
+      else gs.push({ids:[c.id],x0:c.x0,y0:c.y0,x1:c.x1,y1:c.y1,a:c.a,band:bi})}
+    gs.sort((a,b)=>a.x0-b.x0);
+    // baseline as a fitted line, so tilted rows sit straight; descenders are dropped from the fit
+    const k0=L.f?L.f[1]:0,ref=L.h||Math.max(...gs.map(ht)),ints=gs.filter(g=>ht(g)>=ref*.6).map(g=>g.y1+1-k0*(g.x0+g.x1)/2).sort((a,b)=>a-b);
+    const a0=ints.length?ints[Math.floor((ints.length-1)*.4)]:gs[0].y1+1,b0=k0;
+    gs.forEach(g=>{g.base=a0+b0*(g.x0+g.x1)/2;groups.push(g)})});
+  const gh=groups.map(g=>g.y1-g.y0+1).sort((a,b)=>a-b),refH=gh[Math.floor((gh.length-1)*.75)],k=200/refH;
+  const own=new Int32Array(comps.length).fill(-1);groups.forEach((g,i)=>g.ids.forEach(id=>own[id]=i));
+  glyphs=groups.map((g,i)=>{const o={...g,ch:undefined,scale:1,dy:0,rot:0,lsb:0,rsb:0,off:false,edits:null,undo:[],ev:0,src:srcId};
+    const m=old.find(q=>q.src===srcId&&Math.abs((q.x0+q.x1)-(g.x0+g.x1))/2<(g.x1-g.x0)/2+2&&Math.abs((q.y0+q.y1)-(g.y0+g.y1))/2<(g.y1-g.y0)/2+2);
+    buildMask(o,i,lab,own,k);
+    if(m){Object.assign(o,{ch:m.ch,scale:m.scale,dy:m.dy,rot:m.rot,lsb:m.lsb,rsb:m.rsb,off:m.off});if(m.edits&&m.w===o.w&&m.h===o.h){o.edits=m.edits;o.ev=m.ev}}
+    return o});
+  S.lab=lab;if(sel>=glyphs.length)sel=-1;
+}
+function buildMask(g,gi,lab,own,k){
+  const {W,H}=S,PAD=24,w=Math.ceil((g.x1-g.x0+1)*k)+PAD*2,h=Math.ceil((g.y1-g.y0+1)*k)+PAD*2,m=new Uint8Array(w*h);
+  const at=(x,y)=>(x<0||y<0||x>=W||y>=H)?0:(own[lab[y*W+x]]===gi?1:0);
+  for(let my=0;my<h;my++){const sy=g.y0+(my-PAD+.5)/k-.5,y0=Math.floor(sy),ty=sy-y0;
+    for(let mx=0;mx<w;mx++){const sx=g.x0+(mx-PAD+.5)/k-.5,x0=Math.floor(sx),tx=sx-x0;
+      const v=(at(x0,y0)*(1-tx)+at(x0+1,y0)*tx)*(1-ty)+(at(x0,y0+1)*(1-tx)+at(x0+1,y0+1)*tx)*ty;m[my*w+mx]=v>=.5?1:0}}
+  g.mask=m;g.w=w;g.h=h;g.by=PAD+(g.base-g.y0)*k;
+}
+
+/* ---------- raster -> outline ---------- */
+function morph(m,w,h,grow,diag){const o=new Uint8Array(m.length);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=m[y*w+x];
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;if(!diag&&dx&&dy)continue;const xx=x+dx,yy=y+dy,n=(xx<0||yy<0||xx>=w||yy>=h)?0:m[yy*w+xx];v=grow?(v|n):(v&n)}
+    o[y*w+x]=v}return o}
+function blurT(m,w,h,r){let a=Float32Array.from(m);const tmp=new Float32Array(a.length);
+  for(let pass=0;pass<2;pass++){
+    for(let y=0;y<h;y++){let s=0;for(let x=-r;x<=r;x++)s+=x>=0&&x<w?a[y*w+x]:0;for(let x=0;x<w;x++){tmp[y*w+x]=s/(2*r+1);const ad=x+r+1,rm=x-r;if(ad<w)s+=a[y*w+ad];if(rm>=0)s-=a[y*w+rm]}}
+    for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=y>=0&&y<h?tmp[y*w+x]:0;for(let y=0;y<h;y++){a[y*w+x]=s/(2*r+1);const ad=y+r+1,rm=y-r;if(ad<h)s+=tmp[ad*w+x];if(rm>=0)s-=tmp[rm*w+x]}}}
+  const o=new Uint8Array(m.length);for(let i=0;i<o.length;i++)o[i]=a[i]>=.5?1:0;return o}
+function effective(g){const m=g.mask.slice();if(g.edits)for(let i=0;i<m.length;i++){const e=g.edits[i];if(e>0)m[i]=1;else if(e<0)m[i]=0}return m}
+function raster(g){let m=effective(g);const it=Math.round(Math.abs(P.weight));for(let t=0;t<it;t++)m=morph(m,g.w,g.h,P.weight>0,t%2===0);const b=Math.round(P.smooth);return b>0?blurT(m,g.w,g.h,b):m}
+function trace(m,w,h){
+  const W1=w+1,out=new Int32Array(W1*(h+1)*2).fill(-1),V=(x,y)=>y*W1+x,ink=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&m[y*w+x]===1;
+  const add=(a,b)=>{const i=a*2;if(out[i]<0)out[i]=b;else out[i+1]=b};
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(!m[y*w+x])continue;
+    if(!ink(x,y-1))add(V(x,y),V(x+1,y));if(!ink(x+1,y))add(V(x+1,y),V(x+1,y+1));if(!ink(x,y+1))add(V(x+1,y+1),V(x,y+1));if(!ink(x-1,y))add(V(x,y+1),V(x,y))}
+  const loops=[],nv=out.length/2;
+  for(let s=0;s<nv;s++){while(out[s*2]>=0||out[s*2+1]>=0){
+    const sl=out[s*2]>=0?s*2:s*2+1;let prev=s,cur=out[sl];out[sl]=-2;const pts=[[s%W1,(s/W1)|0]];let guard=0;
+    while(cur!==s&&guard++<4e6){pts.push([cur%W1,(cur/W1)|0]);const i=cur*2,a=out[i],b=out[i+1];let pk;
+      if(a>=0&&b>=0){const dx=cur%W1-prev%W1,dy=((cur/W1)|0)-((prev/W1)|0),ax=a%W1-cur%W1,ay=((a/W1)|0)-((cur/W1)|0);pk=(ax===-dy&&ay===dx)?i:i+1}else pk=a>=0?i:i+1;
+      if(out[pk]<0)break;prev=cur;cur=out[pk];out[pk]=-2}
+    loops.push(pts)}}
+  return loops}
+function rdp(p,e){if(p.length<3)return p;const a=p[0],b=p[p.length-1],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;let mi=0,md=0;
+  for(let i=1;i<p.length-1;i++){const d=Math.abs((p[i][0]-a[0])*dy-(p[i][1]-a[1])*dx)/L;if(d>md){md=d;mi=i}}
+  if(md<=e)return[a,b];const l=rdp(p.slice(0,mi+1),e),r=rdp(p.slice(mi),e);return l.slice(0,-1).concat(r)}
+function simp(pts,e){const n=pts.length,p=[];
+  for(let i=0;i<n;i++){const a=pts[(i-1+n)%n],b=pts[i],c=pts[(i+1)%n];if((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]))p.push(b)}
+  if(p.length<4)return p;let far=0,fd=-1;p.forEach((q,i)=>{const d=(q[0]-p[0][0])**2+(q[1]-p[0][1])**2;if(d>fd){fd=d;far=i}});
+  const r1=rdp(p.slice(0,far+1),e),r2=rdp(p.slice(far).concat([p[0]]),e);return r1.slice(0,-1).concat(r2.slice(0,-1))}
+const area=p=>{let s=0;for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];s+=a[0]*b[1]-b[0]*a[1]}return s/2};
+function shape(g,gi){
+  const key=P.weight+'|'+P.smooth+'|'+g.ev;
+  if(g.ck!==key){g.polys=trace(raster(g),g.w,g.h).map(l=>simp(l,.7+P.smooth*.35)).filter(p=>p.length>=3&&Math.abs(area(p))>12);g.ck=key}
+  if(!g.polys.length)return null;
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const p of g.polys)for(const q of p){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1])}
+  const R=rng(gi*7919+13),thA=150-P.corners*125,cx=(x0+x1)/2,cyU=g.by-(y0+y1)/2,u=3.5,a=g.rot*PI/180,ca=Math.cos(a),sa=Math.sin(a),sl=Math.tan(P.slant*PI/180);
+  const cs=[];let X0=1e9,X1=-1e9,Y0=1e9,Y1=-1e9;
+  for(const p of g.polys){const n=p.length,c=[];
+    for(let i=0;i<n;i++){const A=p[(i-1+n)%n],B=p[i],D=p[(i+1)%n],v1x=B[0]-A[0],v1y=B[1]-A[1],v2x=D[0]-B[0],v2y=D[1]-B[1];
+      const ang=Math.acos(Math.max(-1,Math.min(1,(v1x*v2x+v1y*v2y)/((Math.hypot(v1x,v1y)*Math.hypot(v2x,v2y))||1))))*180/PI;
+      let x=B[0]+(R()-.5)*P.rough*2.6-cx,y=g.by-(B[1]+(R()-.5)*P.rough*2.6)-cyU;
+      const rx=x*ca-y*sa,ry=x*sa+y*ca;let fy=((ry+cyU)*g.scale)*u+g.dy,fx=rx*g.scale*u+fy*sl;
+      c.push({x:fx,y:fy,on:ang>thA});X0=Math.min(X0,fx);X1=Math.max(X1,fx);Y0=Math.min(Y0,fy);Y1=Math.max(Y1,fy)}
+    cs.push(c.reverse())}
+  const L=P.sb+g.lsb,sh=L-X0;for(const c of cs)for(const q of c){q.x=Math.round(q.x+sh);q.y=Math.round(q.y)}
+  return{contours:cs,xMin:Math.round(L),xMax:Math.round(X1+sh),yMin:Math.round(Y0),yMax:Math.round(Y1),adv:Math.max(60,Math.round(X1-X0+L+P.sb+g.rsb+P.track))}}
+
+/* ---------- TrueType writer ---------- */
+function buildTTF(G,name){
+  const B=()=>{const a=[];return{a,u8:v=>a.push(v&255),u16:v=>a.push(v>>8&255,v&255),i16:v=>{v=Math.round(v)&65535;a.push(v>>8&255,v&255)},u32:v=>a.push(v>>>24&255,v>>>16&255,v>>>8&255,v&255),bytes:b=>{for(const x of b)a.push(x)}}};
+  const n=G.length,glyf=B(),loca=[0];let maxP=0,maxC=0,bx0=1e9,by0=1e9,bx1=-1e9,by1=-1e9;
+  for(const g of G){const pts=[],ends=[];for(const c of g.contours){if(c.length<3)continue;for(const p of c)pts.push(p);ends.push(pts.length-1)}
+    if(!pts.length){g.xMin=g.xMax=g.yMin=g.yMax=0;g.empty=true;loca.push(glyf.a.length);continue}
+    let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pts){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y)}
+    Object.assign(g,{xMin:x0,xMax:x1,yMin:y0,yMax:y1});bx0=Math.min(bx0,x0);by0=Math.min(by0,y0);bx1=Math.max(bx1,x1);by1=Math.max(by1,y1);
+    maxP=Math.max(maxP,pts.length);maxC=Math.max(maxC,ends.length);
+    glyf.i16(ends.length);glyf.i16(x0);glyf.i16(y0);glyf.i16(x1);glyf.i16(y1);ends.forEach(e=>glyf.u16(e));glyf.u16(0);
+    const fl=[],xs=[],ys=[];let px=0,py=0;
+    for(const p of pts){let f=p.on?1:0;const dx=p.x-px,dy=p.y-py;px=p.x;py=p.y;
+      if(dx===0)f|=0x10;else if(Math.abs(dx)<256){f|=0x02;if(dx>0)f|=0x10;xs.push(Math.abs(dx))}else xs.push(dx>>8&255,dx&255);
+      if(dy===0)f|=0x20;else if(Math.abs(dy)<256){f|=0x04;if(dy>0)f|=0x20;ys.push(Math.abs(dy))}else ys.push(dy>>8&255,dy&255);fl.push(f)}
+    glyf.bytes(fl);glyf.bytes(xs);glyf.bytes(ys);while(glyf.a.length%4)glyf.u8(0);loca.push(glyf.a.length)}
+  if(bx0>bx1){bx0=by0=0;bx1=by1=0}
+  const asc=Math.max(800,by1+30),desc=Math.min(-220,by0-30);metrics={asc,desc};
+  const cmapE=[];G.forEach((g,i)=>(g.unicodes||[]).forEach(u=>cmapE.push([u,i])));cmapE.sort((a,b)=>a[0]-b[0]);
+  const T={};
+  const head=B();head.u32(0x10000);head.u32(0x10000);head.u32(0);head.u32(0x5F0F3CF5);head.u16(0x000B);head.u16(1000);
+  const dt=Math.floor(Date.now()/1000)+2082844800;head.u32(0);head.u32(dt);head.u32(0);head.u32(dt);
+  head.i16(bx0);head.i16(by0);head.i16(bx1);head.i16(by1);head.u16(0);head.u16(8);head.i16(2);head.i16(1);head.i16(0);T.head=head.a;
+  let advMax=0,minL=1e9,minR=1e9,xMaxE=-1e9,sumA=0,cntA=0;
+  G.forEach(g=>{advMax=Math.max(advMax,g.adv);if(g.adv){sumA+=g.adv;cntA++}if(!g.empty){minL=Math.min(minL,g.xMin);minR=Math.min(minR,g.adv-g.xMax);xMaxE=Math.max(xMaxE,g.xMax)}});
+  if(minL>1e8){minL=minR=xMaxE=0}
+  const hh=B();hh.u32(0x10000);hh.i16(asc);hh.i16(desc);hh.i16(0);hh.u16(advMax);hh.i16(minL);hh.i16(minR);hh.i16(xMaxE);hh.i16(1);hh.i16(0);hh.i16(0);for(let i=0;i<4;i++)hh.i16(0);hh.i16(0);hh.u16(n);T.hhea=hh.a;
+  const mp=B();mp.u32(0x10000);mp.u16(n);mp.u16(maxP);mp.u16(maxC);mp.u16(0);mp.u16(0);mp.u16(2);for(let i=0;i<8;i++)mp.u16(0);T.maxp=mp.a;
+  const os=B(),first=cmapE.length?cmapE[0][0]:32,last=cmapE.length?cmapE[cmapE.length-1][0]:32;
+  os.u16(4);os.i16(Math.round(sumA/Math.max(1,cntA)));os.u16(400);os.u16(5);os.u16(0);
+  [650,600,0,75,650,600,0,350,50,260].forEach(v=>os.i16(v));os.i16(0);for(let i=0;i<10;i++)os.u8(0);
+  os.u32(1);os.u32(0);os.u32(0);os.u32(0);os.bytes([73,78,75,70]);os.u16(0xC0);os.u16(Math.min(first,65535));os.u16(Math.min(last,65535));
+  os.i16(asc);os.i16(desc);os.i16(0);os.u16(asc);os.u16(-desc);os.u32(1);os.u32(0);os.i16(480);os.i16(700);os.u16(0);os.u16(32);os.u16(2);T['OS/2']=os.a;
+  const hm=B();G.forEach(g=>{hm.u16(g.adv);hm.i16(g.xMin)});T.hmtx=hm.a;
+  const lc=B();loca.forEach(v=>lc.u32(v));T.loca=lc.a;T.glyf=glyf.a;
+  const segs=cmapE.filter(e=>e[0]<0xFFFF).map(e=>[e[0],e[1]]);segs.push([0xFFFF,0]);const sc=segs.length,sr=2*2**Math.floor(Math.log2(sc));
+  const sub=B();sub.u16(4);sub.u16(16+8*sc);sub.u16(0);sub.u16(sc*2);sub.u16(sr);sub.u16(Math.log2(sr/2));sub.u16(sc*2-sr);
+  segs.forEach(s=>sub.u16(s[0]));sub.u16(0);segs.forEach(s=>sub.u16(s[0]));segs.forEach(s=>sub.u16(s[0]===0xFFFF?1:(s[1]-s[0])&65535));segs.forEach(()=>sub.u16(0));
+  const cm=B();cm.u16(0);cm.u16(2);cm.u16(0);cm.u16(3);cm.u32(20);cm.u16(3);cm.u16(1);cm.u32(20);cm.bytes(sub.a);T.cmap=cm.a;
+  const ps=(name.replace(/[^A-Za-z0-9]/g,'')||'MyHand').slice(0,28)+'-Regular',fam=name.trim()||'My Hand';
+  const strs=[[1,fam],[2,'Regular'],[3,'Inkform: '+ps],[4,fam+' Regular'],[5,'Version 1.000'],[6,ps]];
+  const nm=B(),store=[];nm.u16(0);nm.u16(strs.length);nm.u16(6+12*strs.length);let so=0;
+  strs.forEach(([id,s])=>{const b=[];for(const ch of s){const c=ch.charCodeAt(0);b.push(c>>8,c&255)}nm.u16(3);nm.u16(1);nm.u16(0x409);nm.u16(id);nm.u16(b.length);nm.u16(so);so+=b.length;store.push(...b)});nm.bytes(store);T.name=nm.a;
+  const po=B();po.u32(0x30000);po.u32(0);po.i16(-120);po.i16(50);for(let i=0;i<5;i++)po.u32(0);T.post=po.a;
+  const tags=Object.keys(T).sort(),nt=tags.length,tsr=16*2**Math.floor(Math.log2(nt));
+  const sum=a=>{let s=0;for(let i=0;i<a.length;i+=4)s=(s+((a[i]<<24>>>0)+((a[i+1]||0)<<16)+((a[i+2]||0)<<8)+(a[i+3]||0)))%4294967296;return s};
+  const out=B();out.u32(0x10000);out.u16(nt);out.u16(tsr);out.u16(Math.log2(tsr/16));out.u16(nt*16-tsr);
+  let off=12+16*nt,headOff=0;const body=[];
+  tags.forEach(t=>{const d=T[t].slice();const len=d.length;while(d.length%4)d.push(0);for(const c of t)out.u8(c.charCodeAt(0));out.u32(sum(d));out.u32(off);out.u32(len);if(t==='head')headOff=off;off+=d.length;body.push(d)});
+  body.forEach(d=>out.bytes(d));const f=Uint8Array.from(out.a);const adj=(0xB1B0AFBA-sum(f)+4294967296)%4294967296;
+  f[headOff+8]=adj>>>24&255;f[headOff+9]=adj>>>16&255;f[headOff+10]=adj>>>8&255;f[headOff+11]=adj&255;return f}
+
+/* ---------- compile ---------- */
+const charOf=i=>{const g=glyphs[i];if(g.ch!==undefined)return g.ch;return[...seq.replace(/\s/g,'')][i]||''};
+const schedule=(ms=50)=>{clearTimeout(ct);ct=setTimeout(compile,ms)};
+async function compile(){
+  const tok=++ctok,used=new Map(),recs=[];
+  glyphs.forEach((g,i)=>{g.dup=false;g.char=charOf(i);g.res=g.off?null:shape(g,i);if(!g.res||!g.char)return;const cp=g.char.codePointAt(0);if(cp<33||cp>0xFFFE)return;if(used.has(cp)){g.dup=true;return}used.set(cp,1);recs.push({cp,res:g.res,u:[cp]})});
+  if(fillCase)for(const r of recs){const ch=String.fromCodePoint(r.cp),o=ch===ch.toUpperCase()?ch.toLowerCase():ch.toUpperCase();if(o!==ch&&[...o].length===1){const oc=o.codePointAt(0);if(!used.has(oc)){used.set(oc,1);r.u.push(oc)}}}
+  const nd={adv:500,contours:[[{x:50,y:0,on:1},{x:50,y:700,on:1},{x:450,y:700,on:1},{x:450,y:0,on:1}],[{x:100,y:50,on:1},{x:400,y:50,on:1},{x:400,y:650,on:1},{x:100,y:650,on:1}]]};
+  const G=[nd,{adv:P.space,contours:[],unicodes:[32,160]}].concat(recs.map(r=>({adv:r.res.adv,contours:r.res.contours,unicodes:r.u})));
+  const bytes=buildTTF(G,fontName);
+  const ff=new FontFace('Inkform'+(++ver),bytes.buffer.slice(0));
+  try{await ff.load()}catch(e){setStat('Font could not be built — try other settings',true);return}
+  if(tok!==ctok)return;
+  document.fonts.add(ff);if(face)document.fonts.delete(face);face=ff;fam=ff.family;ttf=bytes;
+  nG=recs.length;charset=recs.flatMap(r=>r.u).sort((a,b)=>a-b).map(c=>String.fromCodePoint(c));
+  document.documentElement.style.setProperty('--hand',`"${fam}","Inter Tight",sans-serif`);
+  setStat(`${recs.length} glyphs · ${(bytes.length/1024).toFixed(1)} KB · live`);
+  renderAll();
+}
+const setStat=(t,err)=>{const s=$('#stat');s.classList.toggle('err',!!err);s.querySelector('span').textContent=t};
+
+/* ---------- rendering ---------- */
+function cd(c){const n=c.length;if(n<2)return'';const q=c.map(p=>[p.x,-p.y,p.on]);const st=q.findIndex(p=>p[2]);let pts;
+  if(st<0){const a=q[n-1],b=q[0];pts=[[(a[0]+b[0])/2,(a[1]+b[1])/2,true],...q]}else pts=q.slice(st).concat(q.slice(0,st));
+  const f=v=>Math.round(v);let d=`M${f(pts[0][0])} ${f(pts[0][1])}`,ctl=null;
+  for(let i=1;i<=pts.length;i++){const p=i===pts.length?pts[0]:pts[i],on=i===pts.length||p[2];
+    if(on){d+=ctl?`Q${f(ctl[0])} ${f(ctl[1])} ${f(p[0])} ${f(p[1])}`:`L${f(p[0])} ${f(p[1])}`;ctl=null}
+    else{if(ctl)d+=`Q${f(ctl[0])} ${f(ctl[1])} ${f((ctl[0]+p[0])/2)} ${f((ctl[1]+p[1])/2)}`;ctl=p}}
+  return d+'Z'}
+function renderGrid(){
+  const {asc,desc}=metrics;
+  $('#gg').innerHTML=glyphs.length?glyphs.map((g,i)=>{const r=g.res,w=r?Math.max(r.adv,600):600,d=r?r.contours.map(cd).join(''):'';
+    return`<button class="gc${i===sel?' sel':''}${g.off?' off':''}${g.dup?' dup':''}" data-i="${i}" aria-label="Glyph ${i+1} ${esc(g.char||'unassigned')}"><svg viewBox="0 ${-asc} ${w} ${asc-desc}" preserveAspectRatio="xMidYMid meet"><line x1="0" x2="${w}" y1="0" y2="0" stroke="currentColor" stroke-opacity=".15" stroke-width="8"/><path d="${d}" fill="currentColor"/></svg><span>${g.char?esc(g.char):'—'}</span></button>`}).join(''):'<p class="lab">No letters found yet. Upload a photo, or lower the ink threshold.</p>';
+}
+function drawSource(){
+  const cv=$('#srcCv');if(!S){return}const box=$('#drop').clientWidth||360,k=box/S.W,dpr=devicePixelRatio||1;
+  cv.width=Math.round(box*dpr);cv.height=Math.round(S.H*k*dpr);cv.style.height=(S.H*k)+'px';
+  const x=cv.getContext('2d');x.setTransform(dpr*k,0,0,dpr*k,0,0);x.drawImage(S.canvas,0,0);
+  const lw=1.2/k;x.font=`600 ${10/k}px "Inter Tight",sans-serif`;x.textBaseline='bottom';
+  glyphs.forEach((g,i)=>{const on=i===sel;x.strokeStyle=on?'#2fd94a':g.off?'rgba(0,0,0,.25)':g.dup?'#ff6a3d':'rgba(20,20,20,.55)';x.lineWidth=on?lw*2.2:lw;
+    x.setLineDash(g.off?[4/k,4/k]:[]);const p=4/k;x.strokeRect(g.x0-p,g.y0-p,g.x1-g.x0+p*2,g.y1-g.y0+p*2);
+    const t=g.char||'?',tw=x.measureText(t).width+8/k;x.fillStyle=on?'#2fd94a':'#141414';x.fillRect(g.x0-p,g.y0-p-13/k,tw,12/k);x.fillStyle=on?'#111':'#fff';x.fillText(t,g.x0-p+4/k,g.y0-p-2/k)});
+  x.setLineDash([]);
+  $('#found').textContent=`${glyphs.length} shapes found`;
+}
+function renderCharset(){$('#charset').textContent=glyphs.filter(g=>g.res&&g.char&&!g.dup).map(g=>g.char).join(' ')}
+function renderAll(){drawSource();renderGrid();renderCharset();renderEditor();renderPosters()}
+
+/* ---------- knobs ---------- */
+const KN=[['weight','Weight',-5,6,1,v=>(v>0?'+':'')+v],['slant','Slant',-20,25,1,v=>v+'°'],['smooth','Smooth',0,4,.5,v=>v.toFixed(1)],['corners','Corners',0,1,.05,v=>Math.round(v*100)+'%'],['rough','Rough',0,3,.25,v=>v.toFixed(2)],['track','Tracking',-120,240,10,v=>v],['space','Word space',100,700,10,v=>v]];
+$('#knobs').innerHTML=KN.map(([k,l,mn,mx])=>`<div class="kn"><div class="dial" role="slider" tabindex="0" aria-label="${l}" aria-valuemin="${mn}" aria-valuemax="${mx}" data-k="${k}"><i></i></div><b>${l}</b><output id="o-${k}"></output></div>`).join('');
+function setKnob(k,v,go=true){const d=KN.find(q=>q[0]===k),[,,mn,mx,stp,fmt]=d;v=Math.round(Math.max(mn,Math.min(mx,v))/stp)*stp;v=+v.toFixed(3);if(P[k]===v&&go)return;P[k]=v;
+  const el=document.querySelector(`.dial[data-k="${k}"]`);el.style.setProperty('--r',((v-mn)/(mx-mn)*270-135)+'deg');el.setAttribute('aria-valuenow',v);el.classList.toggle('lit',v!==DEF[k]);$('#o-'+k).textContent=fmt(v);if(go)schedule(30)}
+KN.forEach(q=>setKnob(q[0],P[q[0]],false));
+document.querySelectorAll('.dial').forEach(el=>{const k=el.dataset.k,d=KN.find(q=>q[0]===k);let sy=0,sv=0;
+  el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);sy=e.clientY;sv=P[k]});
+  el.addEventListener('pointermove',e=>{if(!el.hasPointerCapture(e.pointerId))return;setKnob(k,sv+(sy-e.clientY)/170*(d[3]-d[2]))});
+  el.addEventListener('wheel',e=>{e.preventDefault();setKnob(k,P[k]-Math.sign(e.deltaY)*d[4])},{passive:false});
+  el.addEventListener('keydown',e=>{const s={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(s){e.preventDefault();setKnob(k,P[k]+s*d[4])}});
+  el.addEventListener('dblclick',()=>setKnob(k,DEF[k]))});
+
+/* ---------- glyph editor ---------- */
+let tool='draw',brush=8,painting=false,last=null;
+const GS=[['scale','Scale',.5,1.6,.01,v=>v.toFixed(2)],['dy','Baseline',-350,350,5,v=>v],['rot','Rotate',-25,25,.5,v=>v+'°'],['lsb','Left space',-150,300,5,v=>v],['rsb','Right space',-150,300,5,v=>v]];
+$('#gsl').innerHTML=GS.map(([k,l,mn,mx,s])=>`<label class="sl"><span>${l}</span><input type="range" data-g="${k}" min="${mn}" max="${mx}" step="${s}"><output id="g-${k}"></output></label>`).join('');
+function edGeo(){const cv=$('#edCv'),W=cv.clientWidth||360,g=glyphs[sel],z=Math.min(W/g.w,W/g.h)*.92;return{W,z,ox:(W-g.w*z)/2,oy:(W-g.h*z)/2}}
+function renderEditor(){
+  const g=glyphs[sel],on=!!g;$('#edNone').style.display=on?'none':'grid';
+  $('#edT').textContent=on?`Glyph ${sel+1}${g.char?' · '+g.char:''}`:'Glyph editor';
+  ['#gch','#undo','#clr','#gOff','#gReset'].forEach(s=>$(s).disabled=!on);document.querySelectorAll('#gsl input').forEach(i=>i.disabled=!on);
+  const cv=$('#edCv'),dpr=devicePixelRatio||1,W=cv.clientWidth||360;cv.width=W*dpr;cv.height=W*dpr;const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,W);
+  if(!on)return;
+  if(document.activeElement!==$('#gch'))$('#gch').value=g.ch!==undefined?g.ch:g.char||'';
+  GS.forEach(([k,,,,,f])=>{const i=document.querySelector(`#gsl [data-g="${k}"]`);i.value=g[k];$('#g-'+k).textContent=f(g[k])});
+  $('#gOff').textContent=g.off?'Include':'Exclude';
+  const {z,ox,oy}=edGeo(),id=new ImageData(g.w,g.h),eff=effective(g);
+  for(let i=0;i<eff.length;i++){const e=g.edits?g.edits[i]:0,o=i*4;let c=null;if(e>0)c=[30,140,60,255];else if(e<0&&g.mask[i])c=[255,106,61,90];else if(eff[i])c=[40,40,40,255];if(c){id.data[o]=c[0];id.data[o+1]=c[1];id.data[o+2]=c[2];id.data[o+3]=c[3]}}
+  const t=document.createElement('canvas');t.width=g.w;t.height=g.h;t.getContext('2d').putImageData(id,0,0);
+  x.imageSmoothingEnabled=false;x.drawImage(t,ox,oy,g.w*z,g.h*z);
+  x.strokeStyle='#ff6a3d';x.setLineDash([6,5]);x.lineWidth=1.5;x.beginPath();x.moveTo(0,oy+g.by*z);x.lineTo(W,oy+g.by*z);x.stroke();x.setLineDash([]);
+  if(g.polys){x.strokeStyle='#2fd94a';x.lineWidth=2;x.beginPath();for(const p of g.polys){p.forEach((q,i)=>x[i?'lineTo':'moveTo'](ox+q[0]*z,oy+q[1]*z));x.closePath()}x.stroke()}
+}
+function paint(e){const g=glyphs[sel];if(!g)return;const r=$('#edCv').getBoundingClientRect(),{z,ox,oy}=edGeo(),mx=(e.clientX-r.left-ox)/z,my=(e.clientY-r.top-oy)/z;
+  if(!g.edits)g.edits=new Int8Array(g.w*g.h);const from=last||[mx,my],steps=Math.max(1,Math.ceil(Math.hypot(mx-from[0],my-from[1])/2)),v=tool==='draw'?1:-1;
+  for(let s=0;s<=steps;s++){const cx=from[0]+(mx-from[0])*s/steps,cy=from[1]+(my-from[1])*s/steps;
+    for(let y=Math.floor(cy-brush);y<=cy+brush;y++)for(let x=Math.floor(cx-brush);x<=cx+brush;x++){if(x<0||y<0||x>=g.w||y>=g.h||(x-cx)**2+(y-cy)**2>brush*brush)continue;g.edits[y*g.w+x]=v}}
+  last=[mx,my];g.ev++;renderEditor()}
+const edCv=$('#edCv');
+edCv.addEventListener('pointerdown',e=>{const g=glyphs[sel];if(!g)return;edCv.setPointerCapture(e.pointerId);g.undo.push(g.edits?g.edits.slice():null);if(g.undo.length>30)g.undo.shift();painting=true;last=null;paint(e)});
+edCv.addEventListener('pointermove',e=>{if(painting)paint(e)});
+const endPaint=()=>{if(painting){painting=false;last=null;schedule(10)}};edCv.addEventListener('pointerup',endPaint);edCv.addEventListener('pointercancel',endPaint);
+$('#tool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tool=b.dataset.t;$('#tool').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))});
+$('#brush').addEventListener('input',e=>{brush=+e.target.value;$('#brushV').textContent=brush});
+$('#undo').addEventListener('click',()=>{const g=glyphs[sel];if(!g||!g.undo.length)return;g.edits=g.undo.pop();g.ev++;schedule(10)});
+$('#clr').addEventListener('click',()=>{const g=glyphs[sel];if(!g)return;g.undo.push(g.edits?g.edits.slice():null);g.edits=null;g.ev++;schedule(10)});
+$('#gOff').addEventListener('click',()=>{const g=glyphs[sel];if(g){g.off=!g.off;schedule(10)}});
+$('#gReset').addEventListener('click',()=>{const g=glyphs[sel];if(!g)return;Object.assign(g,{ch:undefined,scale:1,dy:0,rot:0,lsb:0,rsb:0,off:false,edits:null,undo:[]});g.ev++;schedule(10)});
+$('#gch').addEventListener('input',e=>{const g=glyphs[sel];if(!g)return;g.ch=[...e.target.value].slice(-1).join('');e.target.value=g.ch;schedule(60)});
+$('#gsl').addEventListener('input',e=>{const g=glyphs[sel],k=e.target.dataset.g;if(!g||!k)return;g[k]=+e.target.value;const f=GS.find(q=>q[0]===k)[5];$('#g-'+k).textContent=f(g[k]);schedule(30)});
+const select=i=>{sel=i;drawSource();renderGrid();renderEditor()};
+$('#gg').addEventListener('click',e=>{const b=e.target.closest('.gc');if(b){select(+b.dataset.i);if(innerWidth<860)$('#ed').scrollIntoView({behavior:'smooth'})}});
+$('#srcCv').addEventListener('click',e=>{if(!S)return;const r=e.target.getBoundingClientRect(),k=S.W/r.width,px=(e.clientX-r.left)*k,py=(e.clientY-r.top)*k,p=6*k;
+  const i=glyphs.findIndex(g=>px>=g.x0-p&&px<=g.x1+p&&py>=g.y0-p&&py<=g.y1+p);if(i>=0)select(i)});
+
+/* ---------- inputs ---------- */
+function useImage(src){loadSource(src);segment();compile()}
+function fromFile(f){if(!f||!f.type.startsWith('image/'))return toast('That file is not an image');const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{useImage(im);URL.revokeObjectURL(u);$('#scan').scrollIntoView({behavior:'smooth'});toast('Traced '+glyphs.length+' shapes — check the character order')};im.onerror=()=>toast('Could not read that image');im.src=u}
+$('#file').addEventListener('change',e=>{fromFile(e.target.files[0]);e.target.value=''});
+const hd=$('#heroDrop');['dragenter','dragover'].forEach(t=>hd.addEventListener(t,e=>{e.preventDefault();hd.classList.add('over')}));
+['dragleave','drop'].forEach(t=>hd.addEventListener(t,e=>{e.preventDefault();hd.classList.remove('over')}));
+hd.addEventListener('drop',e=>fromFile(e.dataTransfer.files[0]));
+$('#heroSample').addEventListener('click',()=>{$('#sample').click();$('#scan').scrollIntoView({behavior:'smooth'})});
+const drop=$('#drop');['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>fromFile(e.dataTransfer.files[0]));
+document.addEventListener('paste',e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(it)fromFile(it.getAsFile())});
+$('#sample').addEventListener('click',()=>{seq="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.,-'";$('#seq').value=seq;useImage(sampleSheet())});
+let tt=0;$('#thr').addEventListener('input',e=>{P.thr=+e.target.value;$('#thrV').textContent=P.thr.toFixed(2);clearTimeout(tt);tt=setTimeout(()=>{if(S){segment();compile()}},180)});
+$('#seq').value=seq;$('#seq').addEventListener('input',e=>{seq=e.target.value;schedule(80)});
+$('#preset').addEventListener('change',e=>{if(e.target.value){seq=e.target.value;$('#seq').value=seq;glyphs.forEach(g=>g.ch=undefined);schedule(10)}e.target.value=''});
+$('#fill').addEventListener('change',e=>{fillCase=e.target.checked;schedule(10)});
+$('#fname').addEventListener('input',e=>{fontName=e.target.value||'My Hand';schedule(300)});
+$('#psize').addEventListener('input',e=>$('#preview').style.setProperty('--ps',e.target.value+'px'));
+
+/* ---------- downloads ---------- */
+let DL=null;(async()=>{try{if(window.claude&&claude.use)DL=await claude.use('downloads')}catch(e){}})();
+async function save(name,data){
+  if(DL){try{await DL.save({filename:name,data});toast('Saved '+name)}catch(e){if(e&&e.code==='declined')return;toast(e&&e.code==='host_unavailable'?'Open this page in a browser to save files':'Could not save '+name)}return}
+  const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data])),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+const fileBase=()=>(fontName.replace(/[^A-Za-z0-9 _-]/g,'').trim()||'My Hand');
+$('#dlFont').addEventListener('click',()=>{if(!ttf)return toast('The font is still building');save(fileBase()+'.ttf',ttf.slice())});
+
+/* ---------- sample sheet (procedural handwriting) ---------- */
+function sampleSheet(){
+  const A=(cx,cy,rx,ry,a0,a1)=>{const p=[],n=Math.max(6,Math.ceil(Math.abs(a1-a0)/10));for(let i=0;i<=n;i++){const a=(a0+(a1-a0)*i/n)*PI/180;p.push([cx+rx*Math.cos(a),cy+ry*Math.sin(a)])}return p};
+  const SK={A:[8,[[0,10],[4,0],[8,10]],[[1.6,6.5],[6.4,6.5]]],B:[7,[[0,10],[0,0]],[[0,0],[3.8,0],...A(3.8,2.5,2.6,2.5,-90,90),[0,5]],[[0,5],[4.2,5],...A(4.2,7.5,2.8,2.5,-90,90),[0,10]]],
+    C:[8,A(4.6,5,4.6,5,-45,-315)],D:[7.5,[[0,0],[0,10]],[[0,0],[3,0],...A(3,5,4.5,5,-90,90),[0,10]]],E:[6,[[6,0],[0,0],[0,10],[6,10]],[[0,5],[4.6,5]]],F:[6,[[6,0],[0,0],[0,10]],[[0,5],[4.6,5]]],
+    G:[9,[...A(4.5,5,4.5,5,-40,-360),[5,5]]],H:[7,[[0,0],[0,10]],[[7,0],[7,10]],[[0,5],[7,5]]],I:[1,[[.5,0],[.5,10]]],J:[5,[[5,0],[5,7],...A(2.5,7,2.5,3,0,180)]],
+    K:[6.5,[[0,0],[0,10]],[[6.5,0],[0,6.3]],[[2.2,4.4],[6.6,10]]],L:[5.5,[[0,0],[0,10],[5.5,10]]],M:[9,[[0,10],[.4,0],[4.5,7.2],[8.6,0],[9,10]]],N:[7,[[0,10],[0,0],[7,10],[7,0]]],
+    O:[9,A(4.5,5,4.5,5,-90,275)],P:[6.5,[[0,10],[0,0],[3.5,0],...A(3.5,2.75,3,2.75,-90,90),[0,5.5]]],Q:[9,A(4.5,5,4.5,5,-90,275),[[5.4,7.2],[9,10.6]]],
+    R:[6.8,[[0,10],[0,0],[3.5,0],...A(3.5,2.75,3,2.75,-90,90),[0,5.5]],[[3.2,5.5],[6.8,10]]],S:[6.5,[...A(3.3,2.6,3.1,2.6,-15,-270),...A(3.3,7.5,3.3,2.5,-90,165)]],
+    T:[7,[[0,0],[7,0]],[[3.5,0],[3.5,10]]],U:[7,[[0,0],[0,6.5],...A(3.5,6.5,3.5,3.5,180,0),[7,0]]],V:[8,[[0,0],[4,10],[8,0]]],W:[11,[[0,0],[2.6,10],[5.5,1.5],[8.4,10],[11,0]]],
+    X:[7,[[0,0],[7,10]],[[7,0],[0,10]]],Y:[7,[[0,0],[3.5,5.2]],[[7,0],[3.5,5.2],[3.5,10]]],Z:[7,[[0,0],[7,0],[0,10],[7,10]]],
+    0:[6,A(3,5,3,5,-90,275)],1:[3.5,[[0,2],[3,0],[3,10]]],2:[6.5,[...A(3.2,3,3.1,3,-165,30),[0,10],[6.5,10]]],3:[6,[...A(3,2.6,2.8,2.6,-160,90),...A(3,7.4,3,2.6,-90,160)]],
+    4:[7,[[5,10],[5,0],[0,7],[7,7]]],5:[6.5,[[6,0],[1,0],[.6,4.4],...A(3.3,6.9,3.2,3.1,-125,150)]],6:[6.5,[[5.4,.2],[2.6,1.4],[.8,4],...A(3.2,7,3.1,3,180,540)]],
+    7:[6.5,[[0,0],[6.5,0],[2.2,10]]],8:[6,A(3,2.5,2.5,2.5,90,450),A(3,7.4,3,2.6,-90,275)],9:[6.5,[...A(3.2,3.1,3.1,3.1,0,365),[6.1,6.5],[4.5,10]]],
+    '!':[1,[[.5,0],[.5,6.8]],[[.5,9.6]]],'?':[5.5,[...A(2.75,2.6,2.75,2.6,-165,90),[2.75,6.8]],[[2.75,9.6]]],'.':[1,[[.5,9.6]]],',':[1.2,[[.9,9.3],[.2,11.2]]],'-':[4,[[0,5.6],[4,5.6]]],"'":[1,[[.5,0],[.4,2.6]]]};
+  const W=1800,H=1150,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d'),R=rng(42);
+  const gr=x.createLinearGradient(0,0,W,H);gr.addColorStop(0,'#f6f4ee');gr.addColorStop(1,'#dedbd2');x.fillStyle=gr;x.fillRect(0,0,W,H);
+  for(let i=0;i<9000;i++){x.fillStyle=`rgba(90,80,60,${R()*.05})`;x.fillRect(R()*W,R()*H,1.5,1.5)}
+  const u=9,rows=['ABCDEFGHIJKLM','NOPQRSTUVWXYZ','0123456789','!?.,-\''];x.lineCap='round';x.lineJoin='round';
+  rows.forEach((row,ri)=>{let ox=150+R()*30;const by=250+ri*255;
+    for(const ch of row){const [w,...strokes]=SK[ch],rot=(R()-.5)*.06,sc=1+(R()-.5)*.06,bj=(R()-.5)*1.4,cx=w/2;
+      const T=(p)=>{const px=(p[0]-cx)*sc,py=(p[1]-5)*sc,X=px*Math.cos(rot)-py*Math.sin(rot),Y=px*Math.sin(rot)+py*Math.cos(rot);return[ox+(X+cx)*u,by+(Y-5)*u+bj]};
+      for(const s of strokes){const pts=s.map(T);
+        if(pts.length===1){x.fillStyle='rgba(26,30,42,.94)';x.beginPath();x.arc(pts[0][0],pts[0][1],u*.72,0,PI*2);x.fill();continue}
+        const dn=[];for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(L/3));for(let j=0;j<n;j++)dn.push([a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n])}dn.push(pts[pts.length-1]);
+        const ph=R()*9;x.strokeStyle='rgba(26,30,42,.94)';
+        for(let i=0;i<dn.length-1;i++){const t=i/dn.length,wob=Math.sin(ph+i*.09)*.9;x.lineWidth=u*(.92+.18*Math.sin(ph*2+t*7))*(i<3?.85:1);x.beginPath();x.moveTo(dn[i][0]+wob,dn[i][1]+wob*.4);x.lineTo(dn[i+1][0]+Math.sin(ph+(i+1)*.09)*.9,dn[i+1][1]+Math.sin(ph+(i+1)*.09)*.36);x.stroke()}}
+      ox+=(w+4.6)*u}});
+  return c}
+
+/* ---------- posters ---------- */
+const PT=[['grid','Grid'],['bloom','Bloom'],['night','Night'],['transit','Transit'],['spec','Specimen'],['cut','Cut']];
+const ACC=['#2fd94a','#ff6a3d','#2a3bd8','#f5c518','#141414'];
+const po={t:0,head:'Made\nby hand',sub:'A typeface from one sheet of paper',info:'',acc:ACC[0],scene:'tape'};
+const HF=()=>fam?`"${fam}"`:'"Inter Tight"',UF='"Inter Tight",system-ui,sans-serif';
+function head(x,text,X,Y,maxW,maxH,lh=.86,align='left',cap=9e9){const L=text.split('\n');let s=Math.min(cap,maxH/((L.length-1)*lh+.78));x.font=`${s}px ${HF()}`;
+  const mw=Math.max(1,...L.map(l=>x.measureText(l).width));if(mw>maxW){s*=maxW/mw;x.font=`${s}px ${HF()}`}x.textAlign=align;x.textBaseline='alphabetic';
+  L.forEach((l,i)=>x.fillText(l,X,Y+s*.74+i*s*lh));return{s,bottom:Y+s*.74+(L.length-1)*s*lh}}
+function tx(x,t,X,Y,sz,col,wt=500,al='left'){x.font=`${wt} ${sz}px ${UF}`;x.fillStyle=col;x.textAlign=al;x.textBaseline='alphabetic';x.fillText(t,X,Y)}
+function wrapT(x,t,X,Y,maxW,lh){const w=t.split(' ');let line='',y=Y;for(const s of w){const tr=line?line+' '+s:s;if(x.measureText(tr).width>maxW&&line){x.fillText(line,X,y);line=s;y+=lh}else line=tr}x.fillText(line,X,y);return y}
+function poster(x,t,W=900,H=1273){
+  const acc=po.acc,info=po.info||`Set in ${fontName} · ${nG} glyphs, drawn by hand`,sub=po.sub;x.save();x.textAlign='left';
+  if(t==='grid'){x.fillStyle='#ebecec';x.fillRect(0,0,W,H);x.strokeStyle='rgba(0,0,0,.07)';x.lineWidth=1;for(let i=0;i<=W;i+=30){x.beginPath();x.moveTo(i+.5,0);x.lineTo(i+.5,H);x.stroke()}for(let i=0;i<=H;i+=30){x.beginPath();x.moveTo(0,i+.5);x.lineTo(W,i+.5);x.stroke()}
+    x.fillStyle='rgba(0,0,0,.06)';x.fillRect(60,60,390,90);x.fillRect(480,60,360,90);tx(x,fontName.toLowerCase(),78,118,30,'#2a2a2a',600);
+    x.fillStyle=acc;x.beginPath();x.arc(512,105,9,0,PI*2);x.fill();tx(x,'hand in  →  type out',540,113,24,'#2a2a2a',400);
+    x.fillStyle='#161616';head(x,po.head,60,220,780,560);
+    const kn=[['weight',P.weight],['slant',P.slant+'°'],['smooth',P.smooth]];kn.forEach(([l,v],i)=>{const cx=180+i*240,cy=1000;x.fillStyle='rgba(0,0,0,.06)';x.fillRect(cx-110,cy-110,220,250);x.fillStyle='#363636';x.beginPath();x.arc(cx,cy,84,0,PI*2);x.fill();
+      const a=-PI/2+((i*.9)-.6);x.strokeStyle='#fff';x.lineWidth=5;x.lineCap='round';x.beginPath();x.moveTo(cx+Math.cos(a)*48,cy+Math.sin(a)*48);x.lineTo(cx+Math.cos(a)*78,cy+Math.sin(a)*78);x.stroke();tx(x,l,cx,cy+122,24,'#2a2a2a',400,'center')});
+    for(let i=0;i<5;i++){x.fillStyle=i>2?acc:'#a9aaaa';x.beginPath();x.arc(842,900+i*38,11,0,PI*2);x.fill()}
+    tx(x,sub,60,1215,22,'#2a2a2a',500);tx(x,'No. 01',840,1215,22,'#2a2a2a',500,'right')}
+  else if(t==='bloom'){x.fillStyle='#efefed';x.fillRect(0,0,W,H);const R=rng(7);x.strokeStyle='rgba(60,78,100,.45)';x.lineWidth=1.3;
+    for(let y=30;y<H;y+=46)for(let i=0;i<W;i+=46){const cx=i+(R()-.5)*18,cy=y+(R()-.5)*18,r=5+R()*6;for(let k=0;k<3;k++){const a=k*PI/3+R()*.3;x.beginPath();x.moveTo(cx-Math.cos(a)*r,cy-Math.sin(a)*r);x.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r);x.stroke()}}
+    const circ=(cx,cy,r,c,dir)=>{const g=dir?x.createLinearGradient(cx,cy-r,cx,cy+r*.4):x.createLinearGradient(cx-r,cy,cx+r*.6,cy);g.addColorStop(0,c+'ee');g.addColorStop(1,c+'00');x.fillStyle=g;x.beginPath();x.arc(cx,cy,r,0,PI*2);x.fill();x.strokeStyle=c;x.lineWidth=3;x.stroke()};
+    circ(590,420,290,acc==='#141414'?'#2fd94a':acc,1);circ(300,640,200,'#ff6a3d',0);
+    [[590,130,nG],[262,465,'Aa']].forEach(([cx,cy,t2])=>{x.fillStyle='#111';x.beginPath();x.arc(cx,cy,30,0,PI*2);x.fill();x.fillStyle='#fff';x.font=`${t2==='Aa'?28:22}px ${t2==='Aa'?HF():UF}`;x.textAlign='center';x.fillText(t2,cx,cy+9)});
+    x.fillStyle='rgba(255,255,255,.92)';x.fillRect(40,40,330,64);tx(x,sub,58,80,19,'#222',500);
+    x.fillStyle='#111';head(x,po.head,56,900,790,270);tx(x,info,58,1222,20,'#3a3a3a',500)}
+  else if(t==='night'){x.fillStyle='#121212';x.fillRect(0,0,W,H);x.fillStyle=acc==='#141414'?'#2fd94a':acc;x.beginPath();x.arc(W*.72,H*.95,430,0,PI*2);x.fill();
+    tx(x,sub,60,96,24,'rgba(255,255,255,.7)',500);x.fillStyle='#f4f4f2';head(x,po.head,56,150,790,820,.84);
+    x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=1;x.beginPath();x.moveTo(60,1150);x.lineTo(840,1150);x.stroke();tx(x,info,60,1196,20,'rgba(255,255,255,.85)',500);tx(x,fontName,840,1196,20,'#fff',600,'right')}
+  else if(t==='transit'){x.fillStyle='#f3f3f1';x.fillRect(0,0,W,H);x.save();x.translate(W/2,H/2);x.rotate(.48);x.strokeStyle='#fff';x.lineWidth=12;for(let i=-1200;i<1200;i+=64){x.beginPath();x.moveTo(i,-1200);x.lineTo(i,1200);x.stroke();x.beginPath();x.moveTo(-1200,i*1.3);x.lineTo(1200,i*1.3);x.stroke()}x.restore();
+    x.strokeStyle='#dcdcd8';x.lineWidth=1;for(let i=0;i<W;i+=90){x.beginPath();x.moveTo(i,0);x.lineTo(i+300,H);x.stroke()}
+    x.setLineDash([3,7]);x.strokeStyle='#222';x.lineWidth=2;x.beginPath();x.arc(450,560,330,0,PI*2);x.stroke();x.setLineDash([]);
+    const yel=acc==='#141414'?'#f5c518':acc,lines=[[[150,330],[420,520],[460,760],[700,900]],[[250,250],[300,600],[520,700],[760,820]],[[360,240],[560,420],[780,470]]];
+    lines.forEach(l=>{x.strokeStyle=yel;x.lineWidth=13;x.lineJoin='round';x.beginPath();l.forEach((p,i)=>x[i?'lineTo':'moveTo'](p[0],p[1]));x.stroke();l.forEach(p=>{x.fillStyle='#fff';x.beginPath();x.arc(p[0],p[1],10,0,PI*2);x.fill();x.strokeStyle=yel;x.lineWidth=4;x.stroke()})});
+    [[[560,250],[600,880]],[[640,260],[520,870]],[[180,450],[740,560]]].forEach(l=>{x.strokeStyle='#2a3bd8';x.lineWidth=3;x.beginPath();x.moveTo(...l[0]);x.lineTo(...l[1]);x.stroke();for(let k=1;k<8;k++){const p=[l[0][0]+(l[1][0]-l[0][0])*k/8,l[0][1]+(l[1][1]-l[0][1])*k/8];x.fillStyle='#2a3bd8';x.beginPath();x.arc(p[0],p[1],5,0,PI*2);x.fill()}});
+    x.fillStyle='#111';head(x,po.head,56,60,560,180);
+    x.fillStyle='#fff';x.fillRect(0,960,W,H-960);x.fillStyle=yel;x.beginPath();x.arc(72,1010,10,0,PI*2);x.fill();tx(x,sub,96,1018,22,'#111',600);
+    const chips=charset.filter(c=>/[A-Z0-9]/.test(c)).slice(0,13);chips.forEach((c,i)=>{const cx=60+i*61;x.fillStyle='#ececea';x.beginPath();x.roundRect(cx,1060,52,58,10);x.fill();x.fillStyle='#111';x.font=`34px ${HF()}`;x.textAlign='center';x.fillText(c,cx+26,1101)});
+    tx(x,info,60,1210,20,'#444',500)}
+  else if(t==='spec'){x.fillStyle='#fafaf9';x.fillRect(0,0,W,H);tx(x,'Specimen',60,92,24,'#111',600);tx(x,fontName,840,92,24,'#111',400,'right');x.fillStyle='#111';x.fillRect(60,112,780,2);
+    x.fillStyle='#111';x.font=`440px ${HF()}`;x.textAlign='left';x.fillText('Aa',52,520);x.fillStyle=acc;x.beginPath();x.arc(800,250,40,0,PI*2);x.fill();
+    tx(x,String(nG),840,440,96,'#111',600,'right');tx(x,'glyphs',840,480,22,'#666',500,'right');
+    const cs=charset.filter(c=>c!==' ').slice(0,60),cols=10,cw=78,ch=74;cs.forEach((c,i)=>{const cx=60+(i%cols)*cw,cy=580+Math.floor(i/cols)*ch;x.strokeStyle='rgba(0,0,0,.12)';x.lineWidth=1;x.strokeRect(cx+.5,cy+.5,cw,ch);x.fillStyle='#111';x.font=`42px ${HF()}`;x.textAlign='center';x.fillText(c,cx+cw/2,cy+54)});
+    const yb=580+Math.ceil(cs.length/cols)*ch+40;x.fillStyle='#111';head(x,po.head.replace(/\n/g,' '),60,Math.min(yb,1060),780,70);tx(x,sub,60,1215,20,'#555',500)}
+  else{const bg=acc;x.fillStyle=bg;x.fillRect(0,0,W,H);const ink=bg==='#141414'?'#f4f4f2':'#111';const L=(po.head.trim()[0]||'A');
+    x.fillStyle=bg==='#141414'?'#2fd94a':'rgba(0,0,0,.88)';x.font=`1500px ${HF()}`;x.textAlign='left';const mw=x.measureText(L).width;x.fillText(L,W-mw*.78,H+90);
+    x.fillStyle=ink;head(x,po.head,60,70,520,360);x.font=`500 22px ${UF}`;x.fillStyle=ink;wrapT(x,sub,60,520,300,30);tx(x,info,60,1215,20,ink,500)}
+  x.restore()}
+function renderPosters(){
+  $('#thumbs').innerHTML||($('#thumbs').innerHTML=PT.map(([id,n],i)=>`<button class="th" data-i="${i}"><canvas width="300" height="424"></canvas><span>${n}</span></button>`).join(''));
+  document.querySelectorAll('.th').forEach((b,i)=>{b.classList.toggle('on',i===po.t);const c=b.querySelector('canvas'),x=c.getContext('2d');x.setTransform(300/900,0,0,300/900,0,0);poster(x,PT[i][0])});
+  drawScene($('#sceneCv'))}
+function posterCanvas(t,s=1){const c=document.createElement('canvas');c.width=900*s;c.height=1273*s;const x=c.getContext('2d');x.scale(s,s);poster(x,t);return c}
+function drawScene(cv){const x=cv.getContext('2d'),W=cv.width,H=cv.height,sc=po.scene,R=rng(3);x.save();x.clearRect(0,0,W,H);
+  const shadowed=(img,cx,cy,h,rot)=>{const w=h*900/1273;x.save();x.translate(cx,cy);x.rotate(rot);x.shadowColor='rgba(0,0,0,.28)';x.shadowBlur=40;x.shadowOffsetY=18;x.fillStyle='#fff';x.fillRect(-w/2,-h/2,w,h);x.shadowColor='transparent';x.drawImage(img,-w/2,-h/2,w,h);
+    const g=x.createLinearGradient(-w/2,-h/2,w/2,h/2);g.addColorStop(0,'rgba(255,255,255,.12)');g.addColorStop(.5,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(0,0,0,.06)');x.fillStyle=g;x.fillRect(-w/2,-h/2,w,h);x.restore();return w};
+  const noise=(a)=>{for(let i=0;i<14000;i++){x.fillStyle=`rgba(0,0,0,${R()*a})`;x.fillRect(R()*W,R()*H,2,2)}};
+  if(sc==='flat'){x.fillStyle='#dcdddd';x.fillRect(0,0,W,H);shadowed(posterCanvas(PT[po.t][0]),W/2,H/2,900,0)}
+  else if(sc==='tape'){const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#e2e1dd');g.addColorStop(1,'#c8c7c2');x.fillStyle=g;x.fillRect(0,0,W,H);noise(.035);
+    const w=shadowed(posterCanvas(PT[po.t][0]),W/2,H/2+10,860,-.012);
+    [[-1,-.7],[1,.7]].forEach(([s,a])=>{x.save();x.translate(W/2+s*(w/2-14),H/2+10-430+6);x.rotate(a);x.fillStyle='rgba(250,248,240,.62)';x.fillRect(-62,-17,124,34);x.restore()})}
+  else if(sc==='frame'){x.fillStyle='#e6e3dc';x.fillRect(0,0,W,H*.84);x.fillStyle='#cdc6ba';x.fillRect(0,H*.84,W,H*.16);noise(.02);
+    const h=760,w=h*900/1273,fx=W/2-w/2-56,fy=60;x.save();x.shadowColor='rgba(0,0,0,.3)';x.shadowBlur=50;x.shadowOffsetY=24;x.fillStyle='#161616';x.fillRect(fx,fy,w+112,h+112);x.restore();
+    x.fillStyle='#fbfbf9';x.fillRect(fx+18,fy+18,w+76,h+76);x.drawImage(posterCanvas(PT[po.t][0]),fx+56,fy+56,w,h);x.fillStyle='rgba(0,0,0,.1)';x.fillRect(fx+56,fy+56,w,3);}
+  else{x.fillStyle='#a9a8a3';x.fillRect(0,0,W,H);noise(.08);for(let i=0;i<W;i+=175){x.fillStyle='rgba(0,0,0,.06)';x.fillRect(i,0,3,H)}
+    for(let k=0;k<3;k++){const t=(po.t+k)%PT.length;shadowed(posterCanvas(PT[t][0]),W/2+(k-1)*440,H/2+(R()-.5)*20,600,(R()-.5)*.03)}
+    x.fillStyle='rgba(255,255,255,.06)';x.fillRect(0,0,W,H)}
+  x.restore()}
+$('#thumbs').addEventListener('click',e=>{const b=e.target.closest('.th');if(b){po.t=+b.dataset.i;renderPosters()}});
+$('#scn').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;po.scene=b.dataset.s;$('#scn').querySelectorAll('button').forEach(q=>q.classList.toggle('on',q===b));drawScene($('#sceneCv'))});
+$('#acc').innerHTML=ACC.map((c,i)=>`<button style="background:${c}" data-c="${c}" class="${i?'':'on'}" aria-label="Accent ${c}"></button>`).join('');
+$('#acc').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;po.acc=b.dataset.c;$('#acc').querySelectorAll('button').forEach(q=>q.classList.toggle('on',q===b));renderPosters()});
+$('#pHead').value=po.head;$('#pSub').value=po.sub;$('#pInfo').placeholder='Set in your font · glyph count';
+let pt=0;[['#pHead','head'],['#pSub','sub'],['#pInfo','info']].forEach(([s,k])=>$(s).addEventListener('input',e=>{po[k]=e.target.value;clearTimeout(pt);pt=setTimeout(renderPosters,60)}));
+const blob=c=>new Promise(r=>c.toBlob(r,'image/png'));
+$('#dlPoster').addEventListener('click',async()=>save(`${fileBase()} poster ${PT[po.t][1]}.png`,await blob(posterCanvas(PT[po.t][0],2))));
+$('#dlScene').addEventListener('click',async()=>save(`${fileBase()} mockup.png`,await blob($('#sceneCv'))));
+
+addEventListener('resize',()=>{clearTimeout(window.__rz);window.__rz=setTimeout(()=>{drawSource();renderEditor()},120)});
+window.inkform={get ttf(){return ttf},get glyphs(){return glyphs},useImage,sampleSheet};
+document.fonts.load('600 20px "Inter Tight"').finally(()=>{useImage(sampleSheet())});
+}
+</script>
+</body>
+</html>
