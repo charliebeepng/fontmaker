@@ -103,8 +103,9 @@ nav.steps a:hover{background:var(--cell)}
     <div class="row">
       <label class="pill dark" for="file" style="cursor:pointer">Upload photo</label><input type="file" id="file" accept="image/*" hidden>
       <button class="pill" id="sample">Sample sheet</button>
+      <button class="pill" id="pickOpen" style="background:#2a3bd8;color:#fff">Select a letter</button>
     </div>
-    <p class="lab" style="margin:10px 0 0">Write each character once on plain paper, in rows, with clear gaps. Dark pen, even light. Drop or paste a photo here.</p>
+    <p class="lab" style="margin:10px 0 0">Write each character once on plain paper, in rows, with clear gaps. Dark pen, even light. If a letter is missed or misread, use Select a letter to box it yourself.</p>
     <div class="ruler">
       <div class="rl"><span class="lab">Ink threshold</span><span class="mono" id="thrV">0.30</span></div>
       <input type="range" id="thr" min="0.05" max="0.8" step="0.01" aria-label="Ink threshold">
@@ -163,6 +164,7 @@ now a real typeface.</div>
 .gc span{font-family:"DM Mono",monospace;font-size:13px;color:var(--mute)}
 .gc.sel{box-shadow:0 0 0 2px var(--go)}
 .gc.off{opacity:.35}
+.gc.man span{color:#2a3bd8}
 .gc.dup::after{content:"";position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--warm)}
 .ed .cvw{position:relative;background:var(--cell);border-radius:14px;overflow:hidden;aspect-ratio:1;margin-top:14px}
 .ed canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
@@ -219,7 +221,28 @@ now a real typeface.</div>
     </div>
   </div>
 </section>
-<div id="toast" role="status" style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--inv);padding:12px 18px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none"></div>
+<style>
+.pick{position:fixed;inset:0;z-index:50;background:#fff;display:flex;flex-direction:column;gap:12px;padding:16px max(2vw,12px)}
+.pick[hidden]{display:none}
+.pk-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pk-top b{font-size:20px;font-weight:600}
+.pk-top .lab{flex:1;min-width:200px}
+.pk-stage{flex:1;min-height:0;overflow:auto;background:var(--cell);border-radius:16px;display:grid;place-items:center;overscroll-behavior:contain}
+.pk-stage canvas{display:block;touch-action:none;cursor:crosshair}
+.pk-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pk-bar .lab{flex:1;min-width:180px}
+.pk-list{display:flex;gap:8px;flex-wrap:wrap;min-height:0}
+.pk-list button{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 8px 0 14px;border:0;border-radius:999px;background:#eef0fd;color:#2a3bd8;font-size:18px;font-family:var(--hand)}
+.pk-list button i{font-style:normal;font-family:"Inter Tight",sans-serif;font-size:13px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#2a3bd8;color:#fff}
+</style>
+<div class="pick" id="pick" hidden role="dialog" aria-modal="true" aria-labelledby="pkT">
+  <div class="pk-top"><b id="pkT">Select a letter</b><span class="lab">Drag a box around one character on your photo, then type which character it is. Its ink becomes that letter.</span>
+    <div class="seg" id="pkZoom" aria-label="Zoom"><button class="on" data-z="1">Fit</button><button data-z="2">2×</button><button data-z="4">4×</button></div><button class="pill dark" id="pkDone">Done</button></div>
+  <div class="pk-stage" id="pkStage"><canvas id="pkCv" aria-label="Your photo. Drag to select an area."></canvas></div>
+  <div class="pk-bar"><span class="lab" id="pkMsg">Drag on the photo to select an area.</span><label class="lab" for="pkCh">Character</label><input class="ci" id="pkCh" maxlength="2" disabled autocomplete="off"><button class="pill dark" id="pkAdd" disabled>Add letter</button><button class="pill" id="pkClear" disabled>Clear box</button></div>
+  <div class="pk-list" id="pkList"></div>
+</div>
+<div id="toast" role="status" style="position:fixed;z-index:60;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--inv);padding:12px 18px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none"></div>
 </div>
 
 <script>
@@ -227,7 +250,7 @@ now a real typeface.</div>
 const $=s=>document.querySelector(s), PI=Math.PI;
 const P={thr:.3,weight:0,slant:0,smooth:1.5,corners:.45,rough:0,track:0,space:280,sb:50};
 const DEF={...P};
-let S=null, srcId=0, glyphs=[], seq="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.,-'", fillCase=true, fontName="My Hand";
+let manual=[], S=null, srcId=0, glyphs=[], seq="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?.,-'", fillCase=true, fontName="My Hand";
 let nG=0,face=null, fam=null, ttf=null, ver=0, sel=-1, charset=[], ctok=0, ct=0, metrics={asc:900,desc:-250};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rng=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
@@ -251,7 +274,7 @@ function loadSource(src){
     for(let x2=0;x2<W;x2++){const fx=Math.max(0,(x2+.5)/f-.5),x0=Math.min(sw-1,fx|0),x1=Math.min(sw-1,x0+1),tx=fx-x0;
       const b=(bg[y0*sw+x0]*(1-tx)+bg[y0*sw+x1]*tx)*(1-ty)+(bg[y1*sw+x0]*(1-tx)+bg[y1*sw+x1]*tx)*ty;
       dark[y*W+x2]=Math.max(0,Math.min(1,1-g[y*W+x2]/Math.max(.08,b)))}}
-  S={W,H,dark,canvas:c};srcId++;P.thr=otsu(dark);glyphs=[];sel=-1;
+  S={W,H,dark,canvas:c};srcId++;manual=[];P.thr=otsu(dark);glyphs=[];sel=-1;
   $('#thr').value=P.thr;$('#thrV').textContent=P.thr.toFixed(2);
 }
 function otsu(a){const h=new Float64Array(256);for(let i=0;i<a.length;i++)h[Math.min(255,a[i]*255|0)]++;let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
@@ -268,7 +291,7 @@ function segment(){
   const minA=Math.max(10,N*2e-5);
   const C=comps.slice(1).filter(c=>c.a>=minA&&c.x1-c.x0<W*.45&&c.y1-c.y0<H*.45&&c.x0>0&&c.y0>0&&c.x1<W-1&&c.y1<H-1);
   const old=glyphs;glyphs=[];
-  if(!C.length){S.lab=lab;return}
+  if(!C.length){S.lab=lab;glyphs=manualGlyphs(old,[],0);if(sel>=glyphs.length)sel=-1;return}
   const hs=C.map(c=>c.y1-c.y0+1).sort((a,b)=>a-b),medH=hs[Math.floor(hs.length*.6)];
   const ht=c=>c.y1-c.y0+1,isBig=c=>ht(c)>=medH*.4,big=C.filter(isBig).sort((a,b)=>a.x0-b.x0),small=C.filter(c=>!isBig(c));
   // follow each written row left to right, so tight or tilted rows stay separate
@@ -287,7 +310,7 @@ function segment(){
       const dy=cy<t?(t-cy)*.8:cy>bt?(cy-bt):0,d=dy+dx*.02;if(d<bd){bd=d;best=L}}
     if(best)best.m.push(c);else lines.push({m:[c],x1:c.x1})}
   lines.sort((p,q)=>cyOf(p)-cyOf(q));
-  const groups=[];
+  const groups=[],LB=[];
   lines.forEach((L,bi)=>{const cs=L.m.slice().sort((a,b)=>a.x0-b.x0),gs=[];
     for(const c of cs){let hit=null;for(const g of gs){const ov=Math.min(c.x1,g.x1)-Math.max(c.x0,g.x0),mw=Math.min(c.x1-c.x0,g.x1-g.x0)+1,small=Math.min(c.a,g.a)/Math.max(c.a,g.a)<.25;if(ov>=mw*.5||(small&&ov>-medH*.06)){hit=g;break}}
       if(hit){hit.ids.push(c.id);hit.x0=Math.min(hit.x0,c.x0);hit.x1=Math.max(hit.x1,c.x1);hit.y0=Math.min(hit.y0,c.y0);hit.y1=Math.max(hit.y1,c.y1);hit.a+=c.a}
@@ -296,19 +319,37 @@ function segment(){
     // baseline as a fitted line, so tilted rows sit straight; descenders are dropped from the fit
     const k0=L.f?L.f[1]:0,ref=L.h||Math.max(...gs.map(ht)),ints=gs.filter(g=>ht(g)>=ref*.6).map(g=>g.y1+1-k0*(g.x0+g.x1)/2).sort((a,b)=>a-b);
     const a0=ints.length?ints[Math.floor((ints.length-1)*.4)]:gs[0].y1+1,b0=k0;
+    if(L.f)LB.push({f:L.f,h:L.h,a0,b0});
     gs.forEach(g=>{g.base=a0+b0*(g.x0+g.x1)/2;groups.push(g)})});
   const gh=groups.map(g=>g.y1-g.y0+1).sort((a,b)=>a-b),refH=gh[Math.floor((gh.length-1)*.75)],k=200/refH;
   const own=new Int32Array(comps.length).fill(-1);groups.forEach((g,i)=>g.ids.forEach(id=>own[id]=i));
   glyphs=groups.map((g,i)=>{const o={...g,ch:undefined,scale:1,dy:0,rot:0,lsb:0,rsb:0,off:false,edits:null,undo:[],ev:0,src:srcId};
-    const m=old.find(q=>q.src===srcId&&Math.abs((q.x0+q.x1)-(g.x0+g.x1))/2<(g.x1-g.x0)/2+2&&Math.abs((q.y0+q.y1)-(g.y0+g.y1))/2<(g.y1-g.y0)/2+2);
-    buildMask(o,i,lab,own,k);
+    const m=old.find(q=>q.src===srcId&&!q.manual&&Math.abs((q.x0+q.x1)-(g.x0+g.x1))/2<(g.x1-g.x0)/2+2&&Math.abs((q.y0+q.y1)-(g.y0+g.y1))/2<(g.y1-g.y0)/2+2);
+    buildMask(o,(x,y)=>own[lab[y*S.W+x]]===i,k);
     if(m){Object.assign(o,{ch:m.ch,scale:m.scale,dy:m.dy,rot:m.rot,lsb:m.lsb,rsb:m.rsb,off:m.off});if(m.edits&&m.w===o.w&&m.h===o.h){o.edits=m.edits;o.ev=m.ev}}
     return o});
+  glyphs.forEach(g=>{const cx=(g.x0+g.x1)/2,cy=(g.y0+g.y1)/2;g.covered=manual.some(r=>cx>=r.x0&&cx<=r.x1&&cy>=r.y0&&cy<=r.y1)});
+  glyphs.push(...manualGlyphs(old,LB,k));
   S.lab=lab;if(sel>=glyphs.length)sel=-1;
 }
-function buildMask(g,gi,lab,own,k){
+// letters the user boxed by hand: every inked pixel inside the box becomes the glyph
+function manualGlyphs(old,LB,k){
+  const {W,dark}=S,thr=P.thr,out=[];
+  if(!k){const hh=manual.map(r=>r.y1-r.y0+1).sort((a,b)=>a-b);k=200/Math.max(8,hh[Math.floor((hh.length-1)*.75)]||100)}
+  for(const r of manual){let x0=1e9,y0=1e9,x1=-1,y1=-1;
+    for(let y=r.y0;y<=r.y1;y++)for(let x=r.x0;x<=r.x1;x++)if(dark[y*W+x]>thr){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+    r.empty=x1<0;if(r.empty)continue;
+    const cx=(x0+x1)/2;let base=y1+1,bd=1e9;
+    for(const L of LB){const pc=L.f[0]+L.f[1]*cx;if(pc>=y0-L.h*.25&&pc<=y1+L.h*.25){const d=Math.abs(pc-(y0+y1)/2);if(d<bd){bd=d;base=L.a0+L.b0*cx}}}
+    const o={x0,y0,x1,y1,base,ids:[],a:0,band:-1,manual:r,scale:1,dy:0,rot:0,lsb:0,rsb:0,off:false,edits:null,undo:[],ev:0,src:srcId};
+    buildMask(o,(x,y)=>x>=r.x0&&x<=r.x1&&y>=r.y0&&y<=r.y1&&dark[y*W+x]>thr,k);
+    const m=old.find(q=>q.manual===r);
+    if(m){Object.assign(o,{scale:m.scale,dy:m.dy,rot:m.rot,lsb:m.lsb,rsb:m.rsb});if(m.edits&&m.w===o.w&&m.h===o.h){o.edits=m.edits;o.ev=m.ev}}
+    out.push(o)}
+  return out}
+function buildMask(g,ink,k){
   const {W,H}=S,PAD=24,w=Math.ceil((g.x1-g.x0+1)*k)+PAD*2,h=Math.ceil((g.y1-g.y0+1)*k)+PAD*2,m=new Uint8Array(w*h);
-  const at=(x,y)=>(x<0||y<0||x>=W||y>=H)?0:(own[lab[y*W+x]]===gi?1:0);
+  const at=(x,y)=>(x<0||y<0||x>=W||y>=H)?0:(ink(x,y)?1:0);
   for(let my=0;my<h;my++){const sy=g.y0+(my-PAD+.5)/k-.5,y0=Math.floor(sy),ty=sy-y0;
     for(let mx=0;mx<w;mx++){const sx=g.x0+(mx-PAD+.5)/k-.5,x0=Math.floor(sx),tx=sx-x0;
       const v=(at(x0,y0)*(1-tx)+at(x0+1,y0)*tx)*(1-ty)+(at(x0,y0+1)*(1-tx)+at(x0+1,y0+1)*tx)*ty;m[my*w+mx]=v>=.5?1:0}}
@@ -417,11 +458,11 @@ function buildTTF(G,name){
   f[headOff+8]=adj>>>24&255;f[headOff+9]=adj>>>16&255;f[headOff+10]=adj>>>8&255;f[headOff+11]=adj&255;return f}
 
 /* ---------- compile ---------- */
-const charOf=i=>{const g=glyphs[i];if(g.ch!==undefined)return g.ch;return[...seq.replace(/\s/g,'')][i]||''};
+const charOf=i=>{const g=glyphs[i];if(g.manual)return g.manual.ch;if(g.ch!==undefined)return g.ch;return[...seq.replace(/\s/g,'')][i]||''};
 const schedule=(ms=50)=>{clearTimeout(ct);ct=setTimeout(compile,ms)};
 async function compile(){
   const tok=++ctok,used=new Map(),recs=[];
-  glyphs.forEach((g,i)=>{g.dup=false;g.char=charOf(i);g.res=g.off?null:shape(g,i);if(!g.res||!g.char)return;const cp=g.char.codePointAt(0);if(cp<33||cp>0xFFFE)return;if(used.has(cp)){g.dup=true;return}used.set(cp,1);recs.push({cp,res:g.res,u:[cp]})});
+  glyphs.forEach((g,i)=>{g.dup=false;g.char=charOf(i);g.res=(g.off||g.covered)?null:shape(g,i);if(!g.res||!g.char)return;const cp=g.char.codePointAt(0);if(cp<33||cp>0xFFFE)return;if(used.has(cp)){g.dup=true;return}used.set(cp,1);recs.push({cp,res:g.res,u:[cp]})});
   if(fillCase)for(const r of recs){const ch=String.fromCodePoint(r.cp),o=ch===ch.toUpperCase()?ch.toLowerCase():ch.toUpperCase();if(o!==ch&&[...o].length===1){const oc=o.codePointAt(0);if(!used.has(oc)){used.set(oc,1);r.u.push(oc)}}}
   const nd={adv:500,contours:[[{x:50,y:0,on:1},{x:50,y:700,on:1},{x:450,y:700,on:1},{x:450,y:0,on:1}],[{x:100,y:50,on:1},{x:400,y:50,on:1},{x:400,y:650,on:1},{x:100,y:650,on:1}]]};
   const G=[nd,{adv:P.space,contours:[],unicodes:[32,160]}].concat(recs.map(r=>({adv:r.res.adv,contours:r.res.contours,unicodes:r.u})));
@@ -448,21 +489,21 @@ function cd(c){const n=c.length;if(n<2)return'';const q=c.map(p=>[p.x,-p.y,p.on]
 function renderGrid(){
   const {asc,desc}=metrics;
   $('#gg').innerHTML=glyphs.length?glyphs.map((g,i)=>{const r=g.res,w=r?Math.max(r.adv,600):600,d=r?r.contours.map(cd).join(''):'';
-    return`<button class="gc${i===sel?' sel':''}${g.off?' off':''}${g.dup?' dup':''}" data-i="${i}" aria-label="Glyph ${i+1} ${esc(g.char||'unassigned')}"><svg viewBox="0 ${-asc} ${w} ${asc-desc}" preserveAspectRatio="xMidYMid meet"><line x1="0" x2="${w}" y1="0" y2="0" stroke="currentColor" stroke-opacity=".15" stroke-width="8"/><path d="${d}" fill="currentColor"/></svg><span>${g.char?esc(g.char):'—'}</span></button>`}).join(''):'<p class="lab">No letters found yet. Upload a photo, or lower the ink threshold.</p>';
+    return`<button class="gc${i===sel?' sel':''}${(g.off||g.covered)?' off':''}${g.manual?' man':''}${g.dup?' dup':''}" data-i="${i}" aria-label="Glyph ${i+1} ${esc(g.char||'unassigned')}"><svg viewBox="0 ${-asc} ${w} ${asc-desc}" preserveAspectRatio="xMidYMid meet"><line x1="0" x2="${w}" y1="0" y2="0" stroke="currentColor" stroke-opacity=".15" stroke-width="8"/><path d="${d}" fill="currentColor"/></svg><span>${g.char?esc(g.char):'—'}</span></button>`}).join(''):'<p class="lab">No letters found yet. Upload a photo, or lower the ink threshold.</p>';
 }
 function drawSource(){
   const cv=$('#srcCv');if(!S){return}const box=$('#drop').clientWidth||360,k=box/S.W,dpr=devicePixelRatio||1;
   cv.width=Math.round(box*dpr);cv.height=Math.round(S.H*k*dpr);cv.style.height=(S.H*k)+'px';
   const x=cv.getContext('2d');x.setTransform(dpr*k,0,0,dpr*k,0,0);x.drawImage(S.canvas,0,0);
   const lw=1.2/k;x.font=`600 ${10/k}px "Inter Tight",sans-serif`;x.textBaseline='bottom';
-  glyphs.forEach((g,i)=>{const on=i===sel;x.strokeStyle=on?'#2fd94a':g.off?'rgba(0,0,0,.25)':g.dup?'#ff6a3d':'rgba(20,20,20,.55)';x.lineWidth=on?lw*2.2:lw;
-    x.setLineDash(g.off?[4/k,4/k]:[]);const p=4/k;x.strokeRect(g.x0-p,g.y0-p,g.x1-g.x0+p*2,g.y1-g.y0+p*2);
-    const t=g.char||'?',tw=x.measureText(t).width+8/k;x.fillStyle=on?'#2fd94a':'#141414';x.fillRect(g.x0-p,g.y0-p-13/k,tw,12/k);x.fillStyle=on?'#111':'#fff';x.fillText(t,g.x0-p+4/k,g.y0-p-2/k)});
+  glyphs.forEach((g,i)=>{const on=i===sel;x.strokeStyle=on?'#2fd94a':(g.off||g.covered)?'rgba(0,0,0,.25)':g.dup?'#ff6a3d':g.manual?'#2a3bd8':'rgba(20,20,20,.55)';x.lineWidth=on?lw*2.2:lw;
+    x.setLineDash((g.off||g.covered)?[4/k,4/k]:[]);const p=4/k;x.strokeRect(g.x0-p,g.y0-p,g.x1-g.x0+p*2,g.y1-g.y0+p*2);
+    const t=g.char||'?',tw=x.measureText(t).width+8/k;if(g.covered)return;x.fillStyle=on?'#2fd94a':g.manual?'#2a3bd8':'#141414';x.fillRect(g.x0-p,g.y0-p-13/k,tw,12/k);x.fillStyle=on?'#111':'#fff';x.fillText(t,g.x0-p+4/k,g.y0-p-2/k)});
   x.setLineDash([]);
   $('#found').textContent=`${glyphs.length} shapes found`;
 }
 function renderCharset(){$('#charset').textContent=glyphs.filter(g=>g.res&&g.char&&!g.dup).map(g=>g.char).join(' ')}
-function renderAll(){drawSource();renderGrid();renderCharset();renderEditor();renderPosters()}
+function renderAll(){drawSource();renderGrid();renderCharset();renderEditor();renderPosters();renderPick()}
 
 /* ---------- knobs ---------- */
 const KN=[['weight','Weight',-5,6,1,v=>(v>0?'+':'')+v],['slant','Slant',-20,25,1,v=>v+'°'],['smooth','Smooth',0,4,.5,v=>v.toFixed(1)],['corners','Corners',0,1,.05,v=>Math.round(v*100)+'%'],['rough','Rough',0,3,.25,v=>v.toFixed(2)],['track','Tracking',-120,240,10,v=>v],['space','Word space',100,700,10,v=>v]];
@@ -488,9 +529,10 @@ function renderEditor(){
   ['#gch','#undo','#clr','#gOff','#gReset'].forEach(s=>$(s).disabled=!on);document.querySelectorAll('#gsl input').forEach(i=>i.disabled=!on);
   const cv=$('#edCv'),dpr=devicePixelRatio||1,W=cv.clientWidth||360;cv.width=W*dpr;cv.height=W*dpr;const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,W);
   if(!on)return;
-  if(document.activeElement!==$('#gch'))$('#gch').value=g.ch!==undefined?g.ch:g.char||'';
+  
   GS.forEach(([k,,,,,f])=>{const i=document.querySelector(`#gsl [data-g="${k}"]`);i.value=g[k];$('#g-'+k).textContent=f(g[k])});
-  $('#gOff').textContent=g.off?'Include':'Exclude';
+  $('#gOff').textContent=g.manual?'Remove letter':g.off?'Include':'Exclude';
+  $('#gch').value=charOf(sel);
   const {z,ox,oy}=edGeo(),id=new ImageData(g.w,g.h),eff=effective(g);
   for(let i=0;i<eff.length;i++){const e=g.edits?g.edits[i]:0,o=i*4;let c=null;if(e>0)c=[30,140,60,255];else if(e<0&&g.mask[i])c=[255,106,61,90];else if(eff[i])c=[40,40,40,255];if(c){id.data[o]=c[0];id.data[o+1]=c[1];id.data[o+2]=c[2];id.data[o+3]=c[3]}}
   const t=document.createElement('canvas');t.width=g.w;t.height=g.h;t.getContext('2d').putImageData(id,0,0);
@@ -511,14 +553,14 @@ $('#tool').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
 $('#brush').addEventListener('input',e=>{brush=+e.target.value;$('#brushV').textContent=brush});
 $('#undo').addEventListener('click',()=>{const g=glyphs[sel];if(!g||!g.undo.length)return;g.edits=g.undo.pop();g.ev++;schedule(10)});
 $('#clr').addEventListener('click',()=>{const g=glyphs[sel];if(!g)return;g.undo.push(g.edits?g.edits.slice():null);g.edits=null;g.ev++;schedule(10)});
-$('#gOff').addEventListener('click',()=>{const g=glyphs[sel];if(g){g.off=!g.off;schedule(10)}});
-$('#gReset').addEventListener('click',()=>{const g=glyphs[sel];if(!g)return;Object.assign(g,{ch:undefined,scale:1,dy:0,rot:0,lsb:0,rsb:0,off:false,edits:null,undo:[]});g.ev++;schedule(10)});
-$('#gch').addEventListener('input',e=>{const g=glyphs[sel];if(!g)return;g.ch=[...e.target.value].slice(-1).join('');e.target.value=g.ch;schedule(60)});
+$('#gOff').addEventListener('click',()=>{const g=glyphs[sel];if(!g)return;if(g.manual){manual=manual.filter(r=>r!==g.manual);sel=-1;segment();compile();renderPick();return}g.off=!g.off;schedule(10)});
+$('#gReset').addEventListener('click',()=>{const g=glyphs[sel];if(!g)return;Object.assign(g,{ch:g.manual?g.ch:undefined,scale:1,dy:0,rot:0,lsb:0,rsb:0,off:false,edits:null,undo:[]});g.ev++;schedule(10)});
+$('#gch').addEventListener('input',e=>{const g=glyphs[sel];if(!g)return;const v=[...e.target.value].slice(-1).join('');e.target.value=v;if(g.manual)g.manual.ch=v;else g.ch=v;schedule(60)});
 $('#gsl').addEventListener('input',e=>{const g=glyphs[sel],k=e.target.dataset.g;if(!g||!k)return;g[k]=+e.target.value;const f=GS.find(q=>q[0]===k)[5];$('#g-'+k).textContent=f(g[k]);schedule(30)});
 const select=i=>{sel=i;drawSource();renderGrid();renderEditor()};
 $('#gg').addEventListener('click',e=>{const b=e.target.closest('.gc');if(b){select(+b.dataset.i);if(innerWidth<860)$('#ed').scrollIntoView({behavior:'smooth'})}});
 $('#srcCv').addEventListener('click',e=>{if(!S)return;const r=e.target.getBoundingClientRect(),k=S.W/r.width,px=(e.clientX-r.left)*k,py=(e.clientY-r.top)*k,p=6*k;
-  const i=glyphs.findIndex(g=>px>=g.x0-p&&px<=g.x1+p&&py>=g.y0-p&&py<=g.y1+p);if(i>=0)select(i)});
+  const i=glyphs.findIndex(g=>!g.covered&&px>=g.x0-p&&px<=g.x1+p&&py>=g.y0-p&&py<=g.y1+p);if(i>=0)select(i)});
 
 /* ---------- inputs ---------- */
 function useImage(src){loadSource(src);segment();compile()}
@@ -539,6 +581,41 @@ $('#preset').addEventListener('change',e=>{if(e.target.value){seq=e.target.value
 $('#fill').addEventListener('change',e=>{fillCase=e.target.checked;schedule(10)});
 $('#fname').addEventListener('input',e=>{fontName=e.target.value||'My Hand';schedule(300)});
 $('#psize').addEventListener('input',e=>$('#preview').style.setProperty('--ps',e.target.value+'px'));
+
+
+/* ---------- select a letter by hand ---------- */
+let pz=1,pzk=1,box=null,drag=null;
+function renderPick(){
+  const dlg=$('#pick');if(dlg.hidden||!S)return;const st=$('#pkStage'),cv=$('#pkCv'),dpr=devicePixelRatio||1;
+  pzk=Math.min((st.clientWidth-24)/S.W,(st.clientHeight-24)/S.H)*pz;const w=S.W*pzk,h=S.H*pzk;
+  cv.style.width=w+'px';cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  const x=cv.getContext('2d');x.setTransform(dpr*pzk,0,0,dpr*pzk,0,0);x.drawImage(S.canvas,0,0);
+  const lw=1.5/pzk;x.lineWidth=lw;x.font=`600 ${12/pzk}px "Inter Tight",sans-serif`;x.textBaseline='bottom';
+  glyphs.forEach(g=>{if(g.manual||g.covered)return;x.strokeStyle='rgba(20,20,20,.3)';x.setLineDash([4/pzk,4/pzk]);x.strokeRect(g.x0-3/pzk,g.y0-3/pzk,g.x1-g.x0+6/pzk,g.y1-g.y0+6/pzk)});x.setLineDash([]);
+  manual.forEach(r=>{x.strokeStyle='#2a3bd8';x.lineWidth=2/pzk;x.fillStyle='rgba(42,59,216,.08)';x.fillRect(r.x0,r.y0,r.x1-r.x0,r.y1-r.y0);x.strokeRect(r.x0,r.y0,r.x1-r.x0,r.y1-r.y0);
+    const t=r.ch||'?',tw=x.measureText(t).width+8/pzk;x.fillStyle='#2a3bd8';x.fillRect(r.x0,r.y0-15/pzk,tw,14/pzk);x.fillStyle='#fff';x.fillText(t,r.x0+4/pzk,r.y0-2/pzk)});
+  if(box){x.fillStyle='rgba(47,217,74,.16)';x.strokeStyle='#1fae36';x.lineWidth=2.5/pzk;x.fillRect(box.x0,box.y0,box.x1-box.x0,box.y1-box.y0);x.strokeRect(box.x0,box.y0,box.x1-box.x0,box.y1-box.y0)}
+  $('#pkList').innerHTML=manual.length?manual.map((r,i)=>`<button data-i="${i}" aria-label="Remove ${esc(r.ch)}">${esc(r.ch)}<i>×</i></button>`).join(''):'<span class="lab">Letters you add appear here. Click one to remove it.</span>';
+}
+function setBox(b){box=b;const on=!!b;$('#pkCh').disabled=!on;$('#pkAdd').disabled=!on;$('#pkClear').disabled=!on;
+  $('#pkMsg').textContent=on?'Now type the character this is, then press Add letter (or Enter).':'Drag on the photo to select an area.';if(on){$('#pkCh').value='';$('#pkCh').focus()}renderPick()}
+function openPick(){if(!S)return toast('Upload a photo first');$('#pick').hidden=false;document.body.style.overflow='hidden';setBox(null)}
+function closePick(){$('#pick').hidden=true;document.body.style.overflow='';box=null;drawSource()}
+$('#pickOpen').addEventListener('click',openPick);$('#pkDone').addEventListener('click',closePick);
+$('#pick').addEventListener('keydown',e=>{if(e.key==='Escape')closePick()});
+$('#pkZoom').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;pz=+b.dataset.z;$('#pkZoom').querySelectorAll('button').forEach(q=>q.classList.toggle('on',q===b));renderPick()});
+const pkCv=$('#pkCv'),toImg=e=>{const r=pkCv.getBoundingClientRect();return[Math.max(0,Math.min(S.W-1,(e.clientX-r.left)/pzk)),Math.max(0,Math.min(S.H-1,(e.clientY-r.top)/pzk))]};
+pkCv.addEventListener('pointerdown',e=>{pkCv.setPointerCapture(e.pointerId);drag=toImg(e);box=null;renderPick()});
+pkCv.addEventListener('pointermove',e=>{if(!drag)return;const p=toImg(e);box={x0:Math.round(Math.min(drag[0],p[0])),y0:Math.round(Math.min(drag[1],p[1])),x1:Math.round(Math.max(drag[0],p[0])),y1:Math.round(Math.max(drag[1],p[1]))};renderPick()});
+const endDrag=()=>{if(!drag)return;drag=null;if(box&&box.x1-box.x0>=3&&box.y1-box.y0>=3)setBox(box);else setBox(null)};
+pkCv.addEventListener('pointerup',endDrag);pkCv.addEventListener('pointercancel',endDrag);
+function addPicked(){const ch=[...$('#pkCh').value.trim()].slice(-1).join('');if(!box)return;if(!ch){$('#pkCh').focus();return toast('Type the character first')}
+  const r={...box,ch};manual.push(r);segment();
+  if(r.empty){manual.pop();segment();compile();toast('No ink in that box. Try a bigger box, or lower the ink threshold.');return}
+  sel=glyphs.findIndex(g=>g.manual===r);setBox(null);compile();toast(`Added “${ch}”`)}
+$('#pkAdd').addEventListener('click',addPicked);$('#pkCh').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addPicked()}});
+$('#pkClear').addEventListener('click',()=>setBox(null));
+$('#pkList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const r=manual[+b.dataset.i];manual.splice(+b.dataset.i,1);if(glyphs[sel]&&glyphs[sel].manual===r)sel=-1;segment();compile();renderPick()});
 
 /* ---------- downloads ---------- */
 let DL=null;(async()=>{try{if(window.claude&&claude.use)DL=await claude.use('downloads')}catch(e){}})();
@@ -657,7 +734,7 @@ const blob=c=>new Promise(r=>c.toBlob(r,'image/png'));
 $('#dlPoster').addEventListener('click',async()=>save(`${fileBase()} poster ${PT[po.t][1]}.png`,await blob(posterCanvas(PT[po.t][0],2))));
 $('#dlScene').addEventListener('click',async()=>save(`${fileBase()} mockup.png`,await blob($('#sceneCv'))));
 
-addEventListener('resize',()=>{clearTimeout(window.__rz);window.__rz=setTimeout(()=>{drawSource();renderEditor()},120)});
+addEventListener('resize',()=>{clearTimeout(window.__rz);window.__rz=setTimeout(()=>{drawSource();renderEditor();renderPick()},120)});
 window.inkform={get ttf(){return ttf},get glyphs(){return glyphs},useImage,sampleSheet};
 document.fonts.load('600 20px "Inter Tight"').finally(()=>{useImage(sampleSheet())});
 }
